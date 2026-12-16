@@ -12,6 +12,7 @@ use taiga_core::recognition::Recognizer;
 use taiga_core::{Data, FuzzyDate, ListStatus, format};
 
 use crate::dialogs::{Action, Dialog};
+use crate::search::SearchPage;
 use crate::sync::Sync;
 use crate::views;
 
@@ -21,6 +22,7 @@ pub enum Page {
     List,
     Cards,
     Library,
+    Search,
 }
 
 /// The choices that stay between sessions.
@@ -40,6 +42,7 @@ pub struct App {
     /// Without it, the user cannot edit the list.
     pub sync: Option<Sync>,
     pub dialog: Option<Dialog>,
+    pub search: Option<SearchPage>,
     pub page: Page,
     list_page: Page,
     pub filter: Filter,
@@ -52,6 +55,8 @@ pub struct App {
     pub selected_anime: Option<i32>,
     pub roots: Vec<Item>,
     pub root: usize,
+    /// The next frame starts a scan.
+    pub scan_wanted: bool,
     scan: Option<Receiver<Vec<Result<Item, String>>>>,
     pub expanded: HashSet<PathBuf>,
     pub selected_path: Option<PathBuf>,
@@ -85,6 +90,7 @@ impl App {
             open,
             sync: None,
             dialog: None,
+            search: None,
             page: Page::List,
             list_page: Page::List,
             sort: Sort::default(),
@@ -95,6 +101,7 @@ impl App {
             selected_anime: None,
             roots: Vec::new(),
             root: 0,
+            scan_wanted: false,
             scan: None,
             expanded: HashSet::new(),
             selected_path: None,
@@ -185,10 +192,19 @@ impl App {
         for status in std::iter::once(None).chain(statuses) {
             let name = status.map_or("All", format::list_status);
             let text = format!("{name} ({})", self.data.count(status));
-            let current = self.page != Page::Library && self.filter.status == status;
+            let list = matches!(self.page, Page::List | Page::Cards);
+            let current = list && self.filter.status == status;
             if ui.selectable_label(current, text).clicked() {
                 self.filter.status = status;
                 self.page = self.list_page;
+            }
+        }
+        if self.search.is_some() {
+            ui.add_space(8.0);
+            ui.strong("AniList");
+            let search = self.page == Page::Search;
+            if ui.selectable_label(search, "Search").clicked() {
+                self.page = Page::Search;
             }
         }
         ui.add_space(8.0);
@@ -200,7 +216,8 @@ impl App {
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        // The items of a narrow window continue on the next line.
+        ui.horizontal_wrapped(|ui| {
             if self.page == Page::Library {
                 let name = |app: &Self, i: usize| app.roots.get(i).map(|r| r.name.clone());
                 egui::ComboBox::from_label("Location")
@@ -216,6 +233,8 @@ impl App {
                 } else if ui.button("Scan again").clicked() {
                     self.start_scan(ui.ctx());
                 }
+            } else if self.page == Page::Search {
+                self.search_toolbar(ui);
             } else {
                 for (page, name) in [(Page::List, "List"), (Page::Cards, "Cards")] {
                     if ui.selectable_label(self.page == page, name).clicked() {
@@ -293,13 +312,20 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_scan();
         self.receive_sync(ui.ctx());
+        self.receive_search();
+        if std::mem::take(&mut self.scan_wanted) {
+            self.start_scan(ui.ctx());
+        }
         egui::Panel::left("sidebar")
             .exact_size(160.0)
             .resizable(false)
             .show(ui, |ui| self.sidebar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| {
-            let count = format!("{} anime", self.rows.len());
+            let count = match (&self.search, self.page) {
+                (Some(search), Page::Search) => format!("{} results", search.count()),
+                _ => format!("{} anime", self.rows.len()),
+            };
             let idle = self.message.is_empty() && self.page != Page::Library;
             ui.label(if idle { &count } else { &self.message });
         });
@@ -320,6 +346,7 @@ impl eframe::App for App {
                 Page::List => views::list(self, ui),
                 Page::Cards => views::cards(self, ui),
                 Page::Library => views::library(self, ui),
+                Page::Search => self.search_results(ui),
             }
         });
         self.show_dialog(ui.ctx());

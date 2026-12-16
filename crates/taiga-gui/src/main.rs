@@ -2,6 +2,7 @@
 
 mod app;
 mod dialogs;
+mod search;
 mod sync;
 mod views;
 
@@ -56,7 +57,13 @@ fn main() -> eframe::Result {
             let open = |path: &std::path::Path| open::that_detached(path);
             let mut app = App::new(data, Box::new(open));
             match app.data.service {
-                Service::AniList => app.sync = sync,
+                Service::AniList => {
+                    app.sync = sync;
+                    if app.sync.is_some() {
+                        let source = std::sync::Arc::new(taiga_core::anilist::search);
+                        app.search = Some(search::SearchPage::new(source));
+                    }
+                }
                 _ => {
                     app.message = "Edits and synchronization are available only for AniList.".into()
                 }

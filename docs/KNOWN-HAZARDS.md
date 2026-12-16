@@ -122,3 +122,13 @@ required_stages = []   # activate (["unit"] or ["unit","int"]) when you cover it
 - **Invariant:** No error message contains the token. The state has no field for the token.
 - **Mapping / notes:** `AniList` in `anilist.rs` has no `Debug` implementation.
 - **cite:** `src/taiga/accounts.cpp` keeps the token away from the other settings.
+
+### 3.5 A new entry replaces an old entry (`REQ-HAZARD-ADD-OVERWRITE`)
+
+- **Failure:** The local list is old. The user adds an anime as "planning", but AniList already has it
+  as "completed" with a score. The synchronization replaces the old entry. Or the user removes the new
+  entry again, and the synchronization removes the old entry.
+- **Invariant:** The entry of the service stays. The removal of an entry that the service did not get
+  from here does not go to the service.
+- **Mapping / notes:** `Change::added` in `crates/taiga-core/src/changes.rs`.
+- **cite:** This project has made a commitment never to introduce this failure.

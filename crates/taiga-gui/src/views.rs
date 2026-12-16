@@ -11,9 +11,9 @@ use egui::{
 use egui_extras::{Column as Width, TableBuilder};
 use taiga_core::folders::{self, Item};
 use taiga_core::list::{Column, progress_ratio};
-use taiga_core::{Anime, ListEntry, format};
+use taiga_core::{Anime, ListEntry, ListStatus, format};
 
-use crate::app::App;
+use crate::app::{App, Page};
 use crate::dialogs;
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -29,7 +29,7 @@ fn cell(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
     ui.add(Label::new(text).truncate().selectable(false));
 }
 
-fn empty(ui: &mut Ui, text: &str) {
+pub fn empty(ui: &mut Ui, text: &str) {
     ui.centered_and_justified(|ui| ui.label(RichText::new(text).italics()));
 }
 
@@ -148,29 +148,42 @@ pub fn cards(app: &mut App, ui: &mut Ui) {
     if app.rows.is_empty() {
         return empty(ui, "No items found.");
     }
+    let rows = std::mem::take(&mut app.rows);
+    card_rows(app, ui, &rows, None);
+    app.rows = rows;
+}
+
+/// The cards of the anime in `rows`. A different `results` starts again at the top.
+pub fn card_rows(app: &mut App, ui: &mut Ui, rows: &[i32], results: Option<String>) {
     let (columns, width) = card_grid(ui.available_width() - ui.spacing().scroll.bar_width);
     ui.spacing_mut().item_spacing = Vec2::splat(CARD_SPACING);
     let (mut clicks, mut action) = (None, None);
-    ScrollArea::vertical().auto_shrink(false).show_rows(
-        ui,
-        CARD_HEIGHT,
-        app.rows.len().div_ceil(columns),
-        |ui, visible| {
-            for row in visible {
-                ui.horizontal(|ui| {
-                    for id in app.rows.iter().skip(row * columns).take(columns) {
-                        let response = card(app, ui, *id, width);
-                        if let Some(new) = dialogs::menu(app, &response, *id) {
-                            action = Some((*id, new));
+    ScrollArea::vertical()
+        .id_salt(results)
+        .auto_shrink(false)
+        .show_rows(
+            ui,
+            CARD_HEIGHT,
+            rows.len().div_ceil(columns),
+            |ui, visible| {
+                for row in visible {
+                    ui.horizontal(|ui| {
+                        for id in rows.iter().skip(row * columns).take(columns) {
+                            let (response, add) = card(app, ui, *id, width);
+                            if let Some(status) = add {
+                                action = Some((*id, dialogs::Action::Add(status)));
+                            }
+                            if let Some(new) = dialogs::menu(app, &response, *id) {
+                                action = Some((*id, new));
+                            }
+                            if response.clicked() || response.double_clicked() {
+                                clicks = Some((response, *id));
+                            }
                         }
-                        if response.clicked() || response.double_clicked() {
-                            clicks = Some((response, *id));
-                        }
-                    }
-                });
-            }
-        },
-    );
+                    });
+                }
+            },
+        );
     if let Some((response, id)) = clicks {
         anime_clicks(app, &response, id);
     }
@@ -179,8 +192,9 @@ pub fn cards(app: &mut App, ui: &mut Ui) {
     }
 }
 
-fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> Response {
-    let (anime, entry) = (&app.data.anime[&id], &app.data.entries[&id]);
+/// The second value is the list status that the user selected for a new entry.
+fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<ListStatus>) {
+    let (anime, entry) = (&app.data.anime[&id], app.data.entries.get(&id));
     let (rect, response) = ui.allocate_exact_size(vec2(width, CARD_HEIGHT), Sense::click());
     let selected = app.selected_anime == Some(id);
     let visuals = ui.visuals();
@@ -198,8 +212,16 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> Response {
     let poster = Rect::from_min_size(rect.min, vec2(POSTER_WIDTH, CARD_HEIGHT));
     paint_poster(app, ui, anime, poster);
     let bar = Rect::from_min_max(pos2(poster.left(), poster.bottom() - 28.0), poster.max);
-    let ratio = progress_ratio(anime, entry, app.today);
-    progress_bar(ui, bar.shrink(4.0), anime, entry, ratio);
+    let mut add = None;
+    if let Some(entry) = entry {
+        let ratio = progress_ratio(anime, entry, app.today);
+        progress_bar(ui, bar.shrink(4.0), anime, entry, ratio);
+    } else if app.sync.is_some() {
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(bar.shrink(4.0)));
+        ui.centered_and_justified(|ui| {
+            ui.menu_button("Add to list", |ui| add = dialogs::statuses(ui));
+        });
+    }
 
     let text = Rect::from_min_max(pos2(poster.right(), rect.top()), rect.max).shrink(10.0);
     // `new_child` does not move the cursor of the row, so the next card keeps its position.
@@ -230,6 +252,12 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> Response {
                 cell(ui, names.join(", "));
             }
         }
+        if let Some(note) = app.list_note(id).filter(|_| app.page == Page::Search) {
+            cell(
+                ui,
+                RichText::new(note).color(Color32::from_rgb(120, 200, 130)),
+            );
+        }
         // The card cannot show more than this, and the layout of a long text is slow.
         let synopsis: String = format::plain_text(&anime.synopsis)
             .chars()
@@ -237,7 +265,7 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> Response {
             .collect();
         ui.add(Label::new(RichText::new(synopsis).weak().size(11.0)).selectable(false));
     }
-    response
+    (response, add)
 }
 
 /// `file://C:/x` would make `C:` the name of a server, so the path always starts with a slash.
@@ -381,10 +409,9 @@ pub mod tests {
     use std::rc::Rc;
 
     use egui_kittest::{Harness, kittest::Queryable};
-    use taiga_core::{Data, ListStatus, Rating, Service, recognition::Recognizer};
+    use taiga_core::{Data, Rating, Service, recognition::Recognizer};
 
     use super::*;
-    use crate::app::Page;
 
     /// Uses the system fonts, as eframe does in the application.
     fn builder() -> egui_kittest::HarnessBuilder<App> {
@@ -508,6 +535,7 @@ pub mod tests {
             (Page::Cards, "cards"),
             (Page::Library, "library"),
             (Page::List, "edit"),
+            (Page::Search, "search"),
         ] {
             let data = taiga_core::v1::load(&taiga_core::v1::default_dir().unwrap()).unwrap();
             let recognizer = Recognizer::new(&data);
@@ -543,6 +571,17 @@ pub mod tests {
                 let id = id.unwrap().anime_id;
                 app.act(id, dialogs::Action::Watched(1));
                 app.act(id, dialogs::Action::Edit);
+            }
+            if name == "search" {
+                // This request has no account data.
+                let source = std::sync::Arc::new(taiga_core::anilist::search);
+                let file = out.join("screenshot-state.json");
+                let connect = Box::new(|| Err("No connection".to_owned()));
+                harness.state_mut().sync = Some(crate::sync::Sync::new(file, connect));
+                harness.state_mut().search = Some(crate::search::SearchPage::new(source));
+                harness.step();
+                harness.step();
+                harness.get_by_label("Start search").click();
             }
             for _ in 0..40 {
                 harness.step();

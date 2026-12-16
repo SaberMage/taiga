@@ -34,16 +34,62 @@ fragment MediaListFragment on MediaList {
   id status score(format: POINT_100) progress repeat notes updatedAt
   startedAt { year month day }
   completedAt { year month day }
-  media {
-    id format status description episodes duration countryOfOrigin genres synonyms averageScore
-    title { romaji(stylised: true) english(stylised: true) native(stylised: true) }
-    startDate { year month day }
-    endDate { year month day }
-    coverImage { extraLarge }
-    studios { edges { isMain node { name } } }
-    nextAiringEpisode { episode }
+  media { ...MediaFragment }
+}";
+
+const MEDIA: &str = "
+fragment MediaFragment on Media {
+  id format status description episodes duration countryOfOrigin genres synonyms averageScore
+  title { romaji(stylised: true) english(stylised: true) native(stylised: true) }
+  startDate { year month day }
+  endDate { year month day }
+  coverImage { extraLarge }
+  studios { edges { isMain node { name } } }
+  nextAiringEpisode { episode }
+}";
+
+const SEARCH: &str = "query ($query: String, $season: MediaSeason, $year: Int, $isAdult: Boolean,
+  $sort: [MediaSort], $page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    media(search: $query, season: $season, seasonYear: $year, isAdult: $isAdult, type: ANIME,
+      sort: $sort) { ...MediaFragment }
   }
 }";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Season {
+    Winter,
+    Spring,
+    Summer,
+    Fall,
+}
+
+impl Season {
+    pub const ALL: [Self; 4] = [Self::Winter, Self::Spring, Self::Summer, Self::Fall];
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    pub text: String,
+    pub season: Option<Season>,
+    pub year: Option<u16>,
+    /// Include adult anime.
+    pub adult: bool,
+}
+
+/// One page of search results, in the order of the service.
+#[derive(Clone, Debug, Default)]
+pub struct Found {
+    pub anime: Vec<Anime>,
+    pub more: bool,
+}
+
+// [impl->REQ-SEARCH]
+/// Gets a page of results. The first page is 1. The request does not contain the access token.
+pub fn search(search: &Search, page: u32) -> Result<Found, Error> {
+    AniList::new(String::new()).search(search, page)
+}
 
 // [impl->REQ-HAZARD-TOKEN-SECRET]
 /// This type has no `Debug`, and no message contains the token.
@@ -93,10 +139,11 @@ impl AniList {
     /// Sends a query and returns the object `data`.
     fn post(&self, query: &str, variables: Value) -> Result<Value, Failure> {
         let fail = |status, message| Failure { status, message };
-        let mut response = self
-            .agent
-            .post(&self.url)
-            .header("Authorization", format!("Bearer {}", self.token))
+        let mut request = self.agent.post(&self.url);
+        if !self.token.is_empty() {
+            request = request.header("Authorization", format!("Bearer {}", self.token));
+        }
+        let mut response = request
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .send(json!({ "query": query, "variables": variables }).to_string())
@@ -140,6 +187,35 @@ impl AniList {
         }
         Ok(body["data"].take())
     }
+
+    fn search(&self, search: &Search, page: u32) -> Result<Found, Error> {
+        let text = search.text.trim();
+        let mut variables = json!({
+            "page": page,
+            "sort": [if text.is_empty() { "POPULARITY_DESC" } else { "SEARCH_MATCH" }],
+        });
+        // A variable with the value null is a filter for null, so each variable is optional.
+        if !text.is_empty() {
+            variables["query"] = text.into();
+        }
+        if let Some(season) = search.season {
+            variables["season"] = format!("{season:?}").to_uppercase().into();
+        }
+        if let Some(year) = search.year {
+            variables["year"] = year.into();
+        }
+        if !search.adult {
+            variables["isAdult"] = false.into();
+        }
+        let data = self.post(&format!("{SEARCH}{MEDIA}"), variables)?;
+        let page = &data["Page"];
+        let media = page["media"].as_array().ok_or_else(unreadable)?;
+        let anime: Option<_> = media.iter().map(parse_media).collect();
+        Ok(Found {
+            anime: anime.ok_or_else(unreadable)?,
+            more: page["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false),
+        })
+    }
 }
 
 impl Remote for AniList {
@@ -158,7 +234,7 @@ impl Remote for AniList {
 
         let mut items = vec![];
         for chunk in 1.. {
-            let query = format!("{LIST}{FRAGMENT}");
+            let query = format!("{LIST}{FRAGMENT}{MEDIA}");
             let data = self.post(&query, json!({ "userName": name, "chunk": chunk }))?;
             let collection = &data["MediaListCollection"];
             let lists = collection["lists"].as_array().ok_or_else(unreadable)?;
@@ -190,7 +266,7 @@ impl Remote for AniList {
                 _ => Ok(None),
             };
         }
-        let data = self.post(&format!("{SAVE}{FRAGMENT}"), variables(pending))?;
+        let data = self.post(&format!("{SAVE}{FRAGMENT}{MEDIA}"), variables(pending))?;
         parse_entry(&data["SaveMediaListEntry"])
             .map(Some)
             .ok_or_else(unreadable)
@@ -204,7 +280,7 @@ fn variables(pending: &Pending) -> Value {
     if entry.id != 0 {
         result.insert("id".into(), entry.id.into());
     }
-    for field in &pending.change.fields {
+    for field in pending.change.fields_to_send() {
         let (name, value) = match field {
             Field::Episode => ("progress", entry.watched_episodes.into()),
             Field::Score => ("scoreRaw", entry.score.into()),
@@ -349,8 +425,15 @@ mod tests {
 
     const TOKEN: &str = "secret-token";
 
-    /// Gives one answer to each request, and returns the variables of the requests.
     fn server(answers: Vec<(u16, Value)>) -> (AniList, JoinHandle<Vec<Value>>) {
+        server_for(TOKEN, answers)
+    }
+
+    /// Gives one answer to each request, and returns the variables of the requests.
+    fn server_for(
+        token: &'static str,
+        answers: Vec<(u16, Value)>,
+    ) -> (AniList, JoinHandle<Vec<Value>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let thread = std::thread::spawn(move || {
@@ -365,12 +448,12 @@ mod tests {
                     if let Some(value) = line.strip_prefix("content-length:") {
                         length = value.trim().parse().unwrap();
                     }
-                    authorized |= line == format!("authorization: bearer {TOKEN}");
+                    authorized |= line.starts_with("authorization:");
                     if line.is_empty() {
                         break;
                     }
                 }
-                assert!(authorized);
+                assert_eq!(authorized, !token.is_empty());
                 let mut request = vec![0; length];
                 reader.read_exact(&mut request).unwrap();
                 let body = body.to_string();
@@ -385,7 +468,7 @@ mod tests {
             };
             answers.into_iter().map(answer).collect()
         });
-        (AniList::with_url(url, TOKEN.into()), thread)
+        (AniList::with_url(url, token.into()), thread)
     }
 
     fn viewer(name: &str) -> (u16, Value) {
@@ -465,6 +548,65 @@ mod tests {
         );
         assert_eq!(entry.date_started, FuzzyDate::new(2024, 5, 0));
         assert!(entry.date_completed.is_empty());
+    }
+
+    // [unit->REQ-SEARCH] [unit->REQ-HAZARD-TOKEN-SECRET]
+    #[test]
+    fn a_search_uses_only_the_selected_filters_and_no_token() {
+        let found = json!({ "pageInfo": { "hasNextPage": true }, "media": [entry(1)["media"]] });
+        let found = (200, json!({ "data": { "Page": found } }));
+        let broken = (
+            200,
+            json!({ "data": { "Page": { "media": [{ "id": null }] } } }),
+        );
+        let (client, requests) = server_for("", vec![found.clone(), found, broken]);
+        let by_text = Search {
+            text: " Title ".into(),
+            ..Default::default()
+        };
+        let by_season = Search {
+            season: Some(Season::Fall),
+            year: Some(2026),
+            adult: true,
+            ..Default::default()
+        };
+        let result = client.search(&by_text, 1).unwrap();
+        assert_eq!((result.anime[0].id, result.more), (1, true));
+        client.search(&by_season, 2).unwrap();
+        assert!(client.search(&by_season, 3).is_err());
+
+        let requests = requests.join().unwrap();
+        let text =
+            json!({ "page": 1, "sort": ["SEARCH_MATCH"], "query": "Title", "isAdult": false });
+        assert_eq!(requests[0], text);
+        let season =
+            json!({ "page": 2, "sort": ["POPULARITY_DESC"], "season": "FALL", "year": 2026 });
+        assert_eq!(requests[1], season);
+    }
+
+    /// Sends the real queries that need no account: `cargo test -p taiga-core live -- --ignored`
+    #[test]
+    #[ignore = "needs a connection to AniList"]
+    fn live_search() {
+        let by_season = Search {
+            season: Some(Season::Fall),
+            year: Some(2016),
+            ..Default::default()
+        };
+        let found = super::search(&by_season, 1).unwrap();
+        assert_eq!((found.anime.len(), found.more), (50, true));
+        assert!(found.anime.iter().all(|a| !a.image_url.is_empty()));
+        let by_text = Search {
+            text: "sousou no frieren".into(),
+            ..Default::default()
+        };
+        let found = super::search(&by_text, 1).unwrap();
+        assert!(
+            found
+                .anime
+                .iter()
+                .any(|a| a.id == 154587 && a.episode_count == 28)
+        );
     }
 
     // [unit->REQ-HAZARD-SYNC-ACCOUNT]

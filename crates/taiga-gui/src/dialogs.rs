@@ -34,15 +34,30 @@ impl Draft {
 
 #[derive(Clone, Copy)]
 pub enum Action {
+    Add(ListStatus),
     Watched(i32),
     Edit,
     Remove,
 }
 
-/// The context menu of an anime in the list.
+/// The menu items for the status of a new entry.
+pub fn statuses(ui: &mut Ui) -> Option<ListStatus> {
+    let clicked = |status: &ListStatus| ui.button(format::list_status(*status)).clicked();
+    // `filter` draws all items. `find` would stop at the first click.
+    ListStatus::IN_LIST.into_iter().filter(clicked).last()
+}
+
+/// The context menu of an anime.
 pub fn menu(app: &App, response: &Response, id: i32) -> Option<Action> {
     app.sync.as_ref()?;
-    let watched = app.data.entries.get(&id)?.watched_episodes;
+    let Some(entry) = app.data.entries.get(&id) else {
+        let mut status = None;
+        response.context_menu(|ui| {
+            ui.menu_button("Add to list", |ui| status = statuses(ui));
+        });
+        return status.map(Action::Add);
+    };
+    let watched = entry.watched_episodes;
     // After the last episode, the next episode is 1. That must not reset a completed anime.
     let next = folders::next_episode(&app.data, id).filter(|n| *n > watched);
     let mut action = None;
@@ -66,11 +81,22 @@ pub fn menu(app: &App, response: &Response, id: i32) -> Option<Action> {
 impl App {
     // [impl->REQ-EDIT-ENTRY] [impl->REQ-EDIT-WATCHED]
     pub fn act(&mut self, id: i32, action: Action) {
+        if let Action::Add(status) = action {
+            let now = chrono::Utc::now().timestamp();
+            if self.commit(|d| changes::add(d, id, status, now)).is_some() {
+                let name = format::list_status(status);
+                self.message = format!("{}: added as {name}", self.title_of(id));
+                // The library can have files that nobody could recognize before.
+                self.scan_wanted = true;
+            }
+            return;
+        }
         let (Some(anime), Some(entry)) = (self.data.anime.get(&id), self.data.entries.get(&id))
         else {
             return;
         };
         match action {
+            Action::Add(_) => {}
             Action::Watched(episode) => {
                 let entry = changes::watched(anime, entry, episode, FuzzyDate::today());
                 let message = format!("{}: episode {episode} watched", self.data.title(anime));
@@ -257,7 +283,7 @@ impl App {
                         }
                         ui.vertical(|ui| {
                             ui.strong(self.title_of(*id));
-                            ui.label(describe(change));
+                            ui.label(describe(change, data.entries.get(id)));
                             if !change.error.is_empty() {
                                 let color: Color32 = ui.visuals().error_fg_color;
                                 ui.colored_label(color, &change.error);
@@ -274,7 +300,10 @@ impl App {
     }
 }
 
-fn describe(change: &Change) -> String {
+fn describe(change: &Change, entry: Option<&ListEntry>) -> String {
+    if let Some(entry) = entry.filter(|_| change.added) {
+        return format!("Add to list as {}", format::list_status(entry.status));
+    }
     if change.removed.is_some() {
         return "Remove from list".into();
     }

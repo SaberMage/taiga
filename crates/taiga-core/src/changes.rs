@@ -69,10 +69,23 @@ impl Field {
 pub struct Change {
     /// The edited fields. They stay here after a removal, because the user can discard the removal.
     pub fields: BTreeSet<Field>,
+    /// The user added the entry here. `fields` contains only the edits after that.
+    #[serde(default)]
+    pub added: bool,
     /// The entry that the user removed from the list.
     pub removed: Option<ListEntry>,
     /// The reason why the service refused the change.
     pub error: String,
+}
+
+impl Change {
+    /// The fields that the service must get. A new entry needs all of them.
+    pub fn fields_to_send(&self) -> Vec<Field> {
+        match self.added {
+            true => Field::ALL.into(),
+            false => self.fields.iter().copied().collect(),
+        }
+    }
 }
 
 /// A change with the values to send.
@@ -124,6 +137,45 @@ pub fn edit(data: &mut Data, mut entry: ListEntry, now: i64) {
     data.entries.insert(entry.anime_id, entry);
 }
 
+// [impl->REQ-ADD-ENTRY] [impl->REQ-HAZARD-ADD-OVERWRITE]
+/// Adds an anime to the list. An entry that is in the list does not change.
+pub fn add(data: &mut Data, anime_id: i32, status: ListStatus, now: i64) {
+    let Some(anime) = data.anime.get(&anime_id) else {
+        return;
+    };
+    if data.entries.contains_key(&anime_id) {
+        return;
+    }
+    if data.changes.contains_key(&anime_id) {
+        // The removal is still in the queue, so the service has the entry. This is an edit of it.
+        discard(data, anime_id);
+        if let Some(mut entry) = data.entries.get(&anime_id).cloned() {
+            entry.status = status;
+            entry.rewatching = false;
+            edit(data, entry, now);
+        }
+        return;
+    }
+    let completed = status == ListStatus::Completed;
+    let entry = ListEntry {
+        anime_id,
+        status,
+        watched_episodes: if completed {
+            anime.episode_count.max(0)
+        } else {
+            0
+        },
+        last_updated: now,
+        ..Default::default()
+    };
+    let change = Change {
+        added: true,
+        ..Default::default()
+    };
+    data.entries.insert(anime_id, entry);
+    data.changes.insert(anime_id, change);
+}
+
 /// Puts the fields that the user edited in the current entry, which can be newer than `original`.
 pub fn rebase(original: &ListEntry, edited: &ListEntry, current: Option<&ListEntry>) -> ListEntry {
     let Some(current) = current else {
@@ -169,18 +221,26 @@ pub fn watched(anime: &Anime, entry: &ListEntry, number: i32, today: FuzzyDate) 
 /// Removes an entry from the list, and puts the removal in the queue.
 pub fn remove(data: &mut Data, anime_id: i32) {
     if let Some(entry) = data.entries.remove(&anime_id) {
+        if data.changes.get(&anime_id).is_some_and(|c| c.added) {
+            // The service did not get the entry. If it has an older one, that one must stay.
+            data.changes.remove(&anime_id);
+            return;
+        }
         let change = data.changes.entry(anime_id).or_default();
         change.removed = Some(entry);
         change.error.clear();
     }
 }
 
-/// Takes a change out of the queue. A removed entry comes back immediately. The next
-/// synchronization restores the other values.
+/// Takes a change out of the queue. A removed entry comes back immediately, and an added entry goes
+/// away. The next synchronization restores the other values.
 pub fn discard(data: &mut Data, anime_id: i32) {
     let Some(mut change) = data.changes.remove(&anime_id) else {
         return;
     };
+    if change.added {
+        data.entries.remove(&anime_id);
+    }
     if let Some(entry) = change.removed.take() {
         data.entries.insert(anime_id, entry);
         if !change.fields.is_empty() {
@@ -220,6 +280,8 @@ pub fn merge(data: &mut Data, remote: RemoteList) -> Merged {
                 removed.id = entry.id;
                 continue;
             }
+            // The entry is not new for the service. Only the later edits can change it.
+            change.added = false;
             if let Some(previous) = &previous {
                 change.fields.retain(|f| f.differs(previous, &entry));
                 for field in &change.fields {
@@ -242,7 +304,9 @@ pub fn merge(data: &mut Data, remote: RemoteList) -> Merged {
             // The user edited the entry here, so the service must get it again in full.
             Some(change) => {
                 entry.id = 0;
-                change.fields.extend(Field::ALL);
+                if !change.added {
+                    change.fields.extend(Field::ALL);
+                }
                 data.entries.insert(id, entry);
             }
             None => result.removed += 1,
@@ -251,7 +315,8 @@ pub fn merge(data: &mut Data, remote: RemoteList) -> Merged {
     result
 }
 
-fn update_anime(data: &mut Data, mut anime: Anime) {
+/// Puts new details in the anime database.
+pub fn update_anime(data: &mut Data, mut anime: Anime) {
     if let Some(previous) = data.anime.get_mut(&anime.id) {
         anime.user_titles = std::mem::take(&mut previous.user_titles);
     }
@@ -302,8 +367,17 @@ pub fn complete(
         return;
     }
     // The user changed the entry during the request. The change stays in the queue.
-    let removed = data.changes.get_mut(&id).and_then(|c| c.removed.as_mut());
-    if let Some(local) = removed.or(data.entries.get_mut(&id)) {
+    let Some(change) = data.changes.get_mut(&id) else {
+        // The user removed a new entry while the service added it.
+        let change = Change {
+            removed: Some(entry),
+            ..Default::default()
+        };
+        data.changes.insert(id, change);
+        return;
+    };
+    change.added = false;
+    if let Some(local) = change.removed.as_mut().or(data.entries.get_mut(&id)) {
         local.id = entry.id;
     }
 }
@@ -386,6 +460,101 @@ mod tests {
         assert_eq!(fields(&data, 1), [Field::Episode]);
         discard(&mut data, 1);
         assert!(data.changes.is_empty());
+    }
+
+    /// A list without the anime 1, which the user then adds.
+    fn data_with_added(status: ListStatus) -> Data {
+        let mut data = data(&[]);
+        data.anime.insert(1, anime(1));
+        add(&mut data, 1, status, 50);
+        data
+    }
+
+    // [unit->REQ-ADD-ENTRY]
+    #[test]
+    fn a_new_entry_goes_to_the_service_in_full() {
+        let mut data = data_with_added(ListStatus::Completed);
+        assert_eq!(id_and_episode(&data), (0, 12));
+        add(&mut data, 1, ListStatus::Dropped, 60);
+        assert_eq!(data.entries[&1].status, ListStatus::Completed);
+
+        merge(&mut data, remote(&[]));
+        let sent = pending(&data);
+        assert_eq!(sent[0].change.fields_to_send(), Field::ALL);
+        complete(&mut data, &sent[0], Ok(Some((anime(1), entry(1, 12)))));
+        assert!(data.changes.is_empty());
+        assert_eq!(id_and_episode(&data), (101, 12));
+    }
+
+    // [unit->REQ-HAZARD-ADD-OVERWRITE]
+    #[test]
+    fn a_new_entry_does_not_replace_an_entry_of_the_service() {
+        let old = ListEntry {
+            status: ListStatus::Completed,
+            score: 90,
+            ..entry(1, 12)
+        };
+        let mut data = data_with_added(ListStatus::Planning);
+        merge(&mut data, remote(std::slice::from_ref(&old)));
+        assert_eq!(data.entries[&1], old);
+        assert!(data.changes.is_empty());
+
+        // An edit after the addition is intentional.
+        let mut data = data_with_added(ListStatus::Planning);
+        let mut edited = data.entries[&1].clone();
+        edited.notes = "Good".into();
+        edit(&mut data, edited, 60);
+        merge(&mut data, remote(std::slice::from_ref(&old)));
+        assert_eq!(data.entries[&1].status, ListStatus::Completed);
+        assert_eq!(data.entries[&1].notes, "Good");
+        assert_eq!(pending(&data)[0].change.fields_to_send(), [Field::Notes]);
+    }
+
+    // [unit->REQ-HAZARD-ADD-OVERWRITE]
+    #[test]
+    fn the_removal_of_a_new_entry_does_not_go_to_the_service() {
+        for cancel in [remove, discard] {
+            let mut data = data_with_added(ListStatus::Planning);
+            cancel(&mut data, 1);
+            assert!(data.entries.is_empty() && data.changes.is_empty());
+        }
+        // But the service gets the removal if the addition is already on its way.
+        let mut data = data_with_added(ListStatus::Planning);
+        let sent = pending(&data);
+        remove(&mut data, 1);
+        complete(&mut data, &sent[0], Ok(Some((anime(1), entry(1, 0)))));
+        assert!(data.entries.is_empty());
+        assert_eq!(pending(&data)[0].entry.id, 101);
+    }
+
+    // [unit->REQ-ADD-ENTRY]
+    #[test]
+    fn a_removed_entry_that_comes_back_keeps_its_data() {
+        let scored = ListEntry {
+            score: 90,
+            ..entry(1, 5)
+        };
+        let mut data = data(&[scored]);
+        remove(&mut data, 1);
+        add(&mut data, 1, ListStatus::Paused, 60);
+        assert_eq!(
+            (id_and_episode(&data), data.entries[&1].score),
+            ((101, 5), 90)
+        );
+        assert_eq!(fields(&data, 1), [Field::Status]);
+    }
+
+    // [unit->REQ-HAZARD-EDIT-LOST]
+    #[test]
+    fn an_edit_during_an_addition_stays_in_the_queue() {
+        let mut data = data_with_added(ListStatus::Watching);
+        let sent = pending(&data);
+        let mut edited = data.entries[&1].clone();
+        edited.watched_episodes = 1;
+        edit(&mut data, edited, 60);
+        complete(&mut data, &sent[0], Ok(Some((anime(1), entry(1, 0)))));
+        assert_eq!(id_and_episode(&data), (101, 1));
+        assert_eq!(pending(&data)[0].change.fields_to_send(), [Field::Episode]);
     }
 
     // [unit->REQ-EDIT-WATCHED]

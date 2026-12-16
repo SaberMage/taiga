@@ -64,7 +64,7 @@ account again in v1.
 - Kitsu and MyAnimeList. The active account is on AniList. With a different service, the list is
   read-only, and the application says so. A new service needs one implementation of `Remote`.
 - A window for the authorization, and an automatic synchronization.
-- An anime that is not in the list. This needs the search, which is a later milestone.
+- An anime that is not in the list. M3 adds it.
 - The history of watched episodes.
 
 ## Known limits

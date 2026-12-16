@@ -117,6 +117,18 @@ id = "REQ-VIEW-CHANGES"
 title = "The user can see each waiting change with the reason of a refusal, and can discard it"
 required_stages = ["doc", "impl", "unit"]
 
+# M3: search and new entries (docs/plans/M3-SEARCH-PLAN.md)
+
+[[requirements]]
+id = "REQ-SEARCH"
+title = "The user can search AniList by title, season, and year"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-ADD-ENTRY"
+title = "The user can add an anime to the list with a list status"
+required_stages = ["doc", "impl", "unit"]
+
 # KNOWN-HAZARDS (docs/KNOWN-HAZARDS.md)
 
 [[requirements]]
@@ -167,4 +179,9 @@ required_stages = ["impl", "unit"]
 [[requirements]]
 id = "REQ-HAZARD-TOKEN-SECRET"
 title = "No message and no state file contains the access token"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-ADD-OVERWRITE"
+title = "A new entry never replaces or removes an entry that the service already has"
 required_stages = ["impl", "unit"]
