@@ -1,0 +1,113 @@
+# traceable-reqs manifest for taiga-rs — SEED.
+#
+# Authoritative requirement registry: every requirement and every KNOWN-HAZARDS
+# invariant lives here as a REQ-* id (see docs/TRACEABILITY.md for the full contract).
+#
+# ACQUIRE the CLI (it is a released binary, not a crate dependency):
+#   gh release download --repo BigscreenVR/traceable-reqs \
+#     --pattern '*<your-platform>' --output traceable-reqs   # then chmod +x
+# (see INSTANTIATE.md for per-platform patterns + CI wiring.) Validate this seed against
+# the installed CLI before relying on it: `traceable-reqs check`.
+#
+# THE FOUR-STAGE CONTRACT: every requirement is traced from
+#   doc  (prose/design)  ->  impl (production code)  ->  unit (unit test)  ->  int (cross-process/node)
+# Tag evidence in the SAME commit, on/above the real evidence:
+#   // [impl->REQ-FOO]   // [unit->REQ-FOO]   <!-- [doc->REQ-FOO] -->
+#
+# ACTIVATION MODEL: every requirement starts inactive (`required_stages = []`) so `check`
+# stays green pre-code. A milestone ACTIVATES its requirements by setting their real
+# `required_stages` when work on them begins. Deferred items stay [] until promoted.
+# Never declare the full end-state stage list up front — activate incrementally as evidence
+# lands (add "int" at the final integrating wave).
+
+[scan]
+# Every evidence location. A missing root makes evidence SILENTLY vanish from the trace —
+# audit this whenever a new evidence dir appears. Fill with this project's real layout.
+roots = ["crates", "docs", "CONTEXT.md"]
+
+[policy]
+# Default policy applied at activation: doc + impl + unit. Networking/lifecycle/cross-node
+# reqs add "int". Until a req is activated, its per-req `required_stages = []` keeps it out
+# of the coverage gate.
+required_stages = []
+
+# ───────────────────────────── Requirements ─────────────────────────────────
+
+# M1: library view, list view, and card view (docs/plans/M1-VIEWS-PLAN.md)
+
+[[requirements]]
+id = "REQ-GUI-STACK"
+title = "The GUI uses a Rust toolkit that has no Qt dependency and no paid dependency"
+required_stages = ["doc", "unit"]
+
+[[requirements]]
+id = "REQ-DATA-V1"
+title = "The application reads the anime database, the anime list, and the active service from the v1 data folder"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-PROGRESS"
+title = "The progress ratio and the airing status agree with the upstream rules"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-FILTER"
+title = "The user can filter the anime list by list status and by title text in all languages"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-SORT"
+title = "The user can sort the anime list by each column, and the previous sort orders equal items"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-VIEW-LIBRARY"
+title = "The library view shows the files of the library folders with the anime and the episode of each video"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-VIEW-LIST"
+title = "The list view shows the anime list as a table with sortable columns and a progress bar"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-FILE-RECOGNITION"
+title = "The application finds the anime and the episode of a video file from its path"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-PLAY"
+title = "The user can play a file, the next episode of an anime, or a random anime from the library folders"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-VIEW-CARDS"
+title = "The card view shows the anime list as a responsive grid of cards with poster, progress, and summary"
+required_stages = ["doc", "impl", "unit"]
+
+# KNOWN-HAZARDS (docs/KNOWN-HAZARDS.md)
+
+[[requirements]]
+id = "REQ-HAZARD-STATE-DIR"
+title = "The application state folder is never the Taiga folder, in any letter case"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-V1-READONLY"
+title = "A load of the v1 data folder changes no file in that folder"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-V1-XML"
+title = "A v1 file with two root elements or with illegal character references loads correctly"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-LIBRARY-READONLY"
+title = "A scan of a library folder changes no file in that folder"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-OPEN-VIDEO-ONLY"
+title = "The application opens only video files from a library folder"
+required_stages = ["impl", "unit"]

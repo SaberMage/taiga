@@ -1,0 +1,17 @@
+[package]
+name = "taiga-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anitomy-ng = "1.0.10"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+roxmltree = "0.21.3"
+serde = { version = "1.0.230", features = ["derive"] }
+unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+tempfile = "3.27.0"

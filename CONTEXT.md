@@ -1,0 +1,54 @@
+# CONTEXT — glossary & domain model
+
+> **Authoritative for meaning.** When code, prose, or a plan disagrees with a definition here,
+> **this file wins**. Update it inline as decisions crystallize. ADRs (`docs/adr/`) record
+> *decisions*; this file records *meaning*. The format guide is `docs/formats/context-format.md`.
+
+## Glossary
+
+**Anime** — one title in the **anime database**, with its titles, type, dates, episode count,
+genres, and community score. It carries no data about the user. Distinct from a **list entry**.
+
+**Anime database** — all the anime that Taiga knows. An anime can be in the database and not in
+the **anime list**.
+
+**List entry** — the data of the user for one **anime**: list status, watched episodes, score,
+dates, and notes.
+
+**Anime list** — all the **list entries** of the user on the active **service**. An entry with the
+status "not in list", or an entry that waits for deletion, is not in the anime list.
+
+**List status** — the position of an entry in the anime list: watching, completed, paused, dropped,
+or planning. Distinct from **airing status**.
+
+**Airing status** — the broadcast state of an **anime**: finished, airing, or not yet aired.
+
+**Service** — the website that owns the list: AniList, Kitsu, or MyAnimeList. One service is
+active at a time. Anime ids, list entries, and scores all belong to the active service.
+
+**Fuzzy date** — a date in which the year, the month, or the day can be unknown. An unknown part
+sorts after each known part.
+
+**Progress ratio** — the watched part of an anime, from 0 to 1. When the episode count is unknown,
+Taiga estimates it.
+
+**Library folder** — a folder on the disk in which the user keeps video files. The settings contain
+the library folders.
+
+**Library view** — the view that shows the files of a **library folder** as a tree, with the **anime**
+and the episode of each video file. Distinct from the **list view**, which shows the **anime list**.
+
+**Recognition** — the procedure that finds the anime and the episode of a video file from its path.
+
+**List view** — the view that shows the **anime list** as a table with one row for each anime.
+
+**Card view** — the view that shows the **anime list** as a grid of cards. Each card has a
+**poster**, the progress, and a summary.
+
+**Poster** — the cover image of an **anime**.
+
+**Upstream** — the C++/Qt application in `erengy/taiga`. **v1** is its released line. **v2** is its
+Qt rewrite.
+
+**v1 data folder** — the folder in which Taiga v1 keeps its XML files and posters. On Windows it is
+`%APPDATA%/Taiga/data`. It belongs to v1, and this project only reads it.

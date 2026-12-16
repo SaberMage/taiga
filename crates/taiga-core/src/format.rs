@@ -1,0 +1,255 @@
+//! Text for the views. Source: upstream `gui/utils/format.cpp` and the `*_ratings.cpp` files.
+
+use crate::{AiringStatus, AnimeType, FuzzyDate, ListStatus, Rating};
+
+pub fn number(value: i32) -> String {
+    if value > 0 {
+        value.to_string()
+    } else {
+        "?".into()
+    }
+}
+
+pub fn file_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// The community score as a percentage, for example `85.5%`.
+pub fn score(value: f32) -> String {
+    let text = format!("{:.2}", value * 10.0);
+    format!("{}%", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
+pub fn anime_type(value: AnimeType) -> &'static str {
+    match value {
+        AnimeType::Unknown => "Unknown",
+        AnimeType::Tv => "TV",
+        AnimeType::Ova => "OVA",
+        AnimeType::Movie => "Movie",
+        AnimeType::Special => "Special",
+        AnimeType::Ona => "ONA",
+        AnimeType::Music => "Music",
+    }
+}
+
+pub fn airing_status(value: AiringStatus) -> &'static str {
+    match value {
+        AiringStatus::Unknown => "Unknown",
+        AiringStatus::Finished => "Finished",
+        AiringStatus::Airing => "Airing",
+        AiringStatus::NotYetAired => "Not yet aired",
+    }
+}
+
+pub fn list_status(value: ListStatus) -> &'static str {
+    match value {
+        ListStatus::NotInList => "Not in list",
+        ListStatus::Watching => "Watching",
+        ListStatus::Completed => "Completed",
+        ListStatus::Paused => "Paused",
+        ListStatus::Dropped => "Dropped",
+        ListStatus::Planning => "Planning",
+    }
+}
+
+/// The season of a start date. December belongs to the winter of the next year.
+pub fn season(date: FuzzyDate) -> String {
+    let name = match date.month {
+        12 | 1 | 2 => "Winter",
+        3..=5 => "Spring",
+        6..=8 => "Summer",
+        9..=11 => "Fall",
+        _ if date.year == 0 => return "?".into(),
+        _ => return date.year.to_string(),
+    };
+    match date.year {
+        0 => name.into(),
+        year => format!("{name} {}", year + u16::from(date.month == 12)),
+    }
+}
+
+pub fn date(value: FuzzyDate) -> String {
+    let first_day = FuzzyDate {
+        day: value.day.max(1),
+        ..value
+    };
+    match (value.month, first_day.exact()) {
+        (0, _) if value.year > 0 => value.year.to_string(),
+        (_, Some(date)) if value.day > 0 => date.format("%d %b %Y").to_string(),
+        (_, Some(date)) => date.format("%b %Y").to_string(),
+        _ => "?".into(),
+    }
+}
+
+pub fn date_range(from: FuzzyDate, to: FuzzyDate) -> String {
+    if from == to {
+        date(from)
+    } else {
+        format!("{} to {}", date(from), date(to))
+    }
+}
+
+/// The time between two Unix times, for example `3 days ago`.
+pub fn relative_time(time: i64, now: i64) -> String {
+    if time == 0 {
+        return "-".into();
+    }
+    let seconds = (now - time).abs() as f64;
+    let days = seconds / 86400.0;
+    let (value, unit) = match seconds {
+        s if s < 90.0 => (0.0, ""),
+        s if s < 45.0 * 60.0 => (s / 60.0, "minute"),
+        s if s < 22.0 * 3600.0 => (s / 3600.0, "hour"),
+        _ if days < 25.0 => (days, "day"),
+        _ if days < 345.0 => (days / 30.436875, "month"),
+        _ => (days / 365.2425, "year"),
+    };
+    let text = match value.round() as i64 {
+        _ if unit.is_empty() => "a moment".into(),
+        1 => format!("1 {unit}"),
+        n => format!("{n} {unit}s"),
+    };
+    if time > now {
+        format!("in {text}")
+    } else {
+        format!("{text} ago")
+    }
+}
+
+/// The user score in the format of the service.
+pub fn rating(score: i32, system: Rating) -> String {
+    if score <= 0 {
+        return "-".into();
+    }
+    let half_points = score / 5; // 0 to 20
+    let pick = |names: &[&str], index: usize| names[index.min(names.len() - 1)].to_owned();
+    let steps = |limits: &[i32]| limits.iter().filter(|limit| score >= **limit).count();
+    match system {
+        Rating::AniList100 => score.to_string(),
+        Rating::AniList10Decimal => format!("{:.1}", f64::from(score) / 10.0),
+        Rating::AniList10 => (score / 10).to_string(),
+        Rating::AniList5 => {
+            let stars = 1 + steps(&[30, 50, 70, 90]);
+            "★".repeat(stars) + &"☆".repeat(5 - stars)
+        }
+        Rating::AniList3 => pick(&[":(", ":|", ":)"], steps(&[36, 61])),
+        Rating::KitsuSimple => pick(
+            &["-", "Awful", "Meh", "Good", "Great"],
+            (half_points as usize).div_ceil(5),
+        ),
+        Rating::KitsuRegular => format!("★ {:.1}", f64::from(half_points / 2) / 2.0),
+        Rating::KitsuAdvanced => format!("{:.1}", f64::from(half_points) / 2.0),
+        Rating::MyAnimeList => pick(
+            &[
+                "-",
+                "(1) Appalling",
+                "(2) Horrible",
+                "(3) Very Bad",
+                "(4) Bad",
+                "(5) Average",
+                "(6) Fine",
+                "(7) Good",
+                "(8) Very Good",
+                "(9) Great",
+                "(10) Masterpiece",
+            ],
+            (score / 10) as usize,
+        ),
+    }
+}
+
+/// The synopsis without HTML tags, in one line.
+pub fn plain_text(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find('<') {
+        text.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        // Same as the upstream expression `<[^<>]+>`.
+        match rest.find(['<', '>']) {
+            Some(end) if end > 0 && rest.as_bytes()[end] == b'>' => {
+                if rest.starts_with("br") {
+                    text.push(' ');
+                }
+                rest = &rest[end + 1..];
+            }
+            _ => text.push('<'),
+        }
+    }
+    text.push_str(rest);
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_agree_with_upstream() {
+        let d = FuzzyDate::parse;
+        assert_eq!(score(6.8), "68%");
+        assert_eq!(score(8.55), "85.5%");
+        assert_eq!(score(10.0), "100%");
+        assert_eq!(score(0.0), "0%");
+        assert_eq!(file_size(512), "512 B");
+        assert_eq!(file_size(1536), "1.5 KiB");
+        assert_eq!(season(d("2018-12-25")), "Winter 2019");
+        assert_eq!(season(d("2018-04-00")), "Spring 2018");
+        assert_eq!(season(d("2018-00-00")), "2018");
+        assert_eq!(season(d("")), "?");
+        assert_eq!(date(d("2002-07-02")), "02 Jul 2002");
+        assert_eq!(date(d("2002-07-00")), "Jul 2002");
+        assert_eq!(date(d("2002-00-00")), "2002");
+        assert_eq!(date(d("2002-02-31")), "?");
+        assert_eq!(date(d("")), "?");
+        assert_eq!(plain_text("a<br><br>\nb <i>c</i> <3 < d"), "a b c <3 < d");
+        assert_eq!(plain_text("日本<b>語</b>"), "日本語");
+    }
+
+    #[test]
+    fn relative_times() {
+        let now = 1_700_000_000;
+        let ago = |seconds: i64| relative_time(now - seconds, now);
+        assert_eq!(relative_time(0, now), "-");
+        assert_eq!(ago(10), "a moment ago");
+        assert_eq!(ago(120), "2 minutes ago");
+        assert_eq!(ago(3600), "1 hour ago");
+        assert_eq!(ago(3 * 86400), "3 days ago");
+        assert_eq!(ago(60 * 86400), "2 months ago");
+        assert_eq!(ago(730 * 86400), "2 years ago");
+        assert_eq!(ago(-7200), "in 2 hours");
+    }
+
+    #[test]
+    fn ratings_agree_with_upstream() {
+        for (value, system, text) in [
+            (0, Rating::AniList10, "-"),
+            (85, Rating::AniList100, "85"),
+            (85, Rating::AniList10Decimal, "8.5"),
+            (85, Rating::AniList10, "8"),
+            (10, Rating::AniList5, "★☆☆☆☆"),
+            (90, Rating::AniList5, "★★★★★"),
+            (35, Rating::AniList3, ":("),
+            (60, Rating::AniList3, ":|"),
+            (85, Rating::AniList3, ":)"),
+            (10, Rating::KitsuSimple, "Awful"),
+            (100, Rating::KitsuSimple, "Great"),
+            (70, Rating::KitsuRegular, "★ 3.5"),
+            (75, Rating::KitsuAdvanced, "7.5"),
+            (100, Rating::MyAnimeList, "(10) Masterpiece"),
+        ] {
+            assert_eq!(rating(value, system), text, "{value} {system:?}");
+        }
+    }
+}

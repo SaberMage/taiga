@@ -10,6 +10,11 @@
 > [!IMPORTANT]
 > Taiga is being rewritten in the `v2` branch, with cross-platform support, a dark theme and more. It's currently in alpha and still missing some v1 features.
 
+> [!NOTE]
+> The `rust-remake` branch of this fork is an experimental remake in Rust, without Qt. Its code is in
+> [`crates/`](crates). To start it, run `cargo run --release -p taiga-gui`. It reads the data of an
+> installed Taiga v1 and does not change that data. It is not an official Taiga release.
+
 ## Links
 
 - [Changelog](CHANGELOG.md)
