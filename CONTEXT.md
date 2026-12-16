@@ -40,6 +40,21 @@ and the episode of each video file. Distinct from the **list view**, which shows
 
 **Recognition** — the procedure that finds the anime and the episode of a video file from its path.
 
+**Change** — an edit or a removal of one **list entry** that the **service** does not have yet. It
+records which fields are different.
+
+**Queue** — all the **changes**. A change leaves the queue when the service accepts it, or when the
+user discards it.
+
+**Synchronization** — the procedure that gets the list from the service, does the **merge**, and
+sends the queue.
+
+**Merge** — the step that replaces the local list with the list of the service, and keeps each field
+that is in the queue.
+
+**State file** — the file in which this application keeps the list and the queue of one account. It
+is not in the **v1 data folder**.
+
 **List view** — the view that shows the **anime list** as a table with one row for each anime.
 
 **Card view** — the view that shows the **anime list** as a grid of cards. Each card has a

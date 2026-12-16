@@ -1,12 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
+use crate::changes::Change;
 use crate::date::FuzzyDate;
 
 /// Makes an enumeration whose numeric values are the on-disk values of upstream Taiga.
 macro_rules! disk_enum {
     ($name:ident { $first:ident, $($variant:ident),* $(,)? }) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(Serialize, Deserialize)]
         pub enum $name { #[default] $first, $($variant),* }
 
         impl $name {
@@ -71,7 +75,7 @@ pub enum Service {
 }
 
 /// The rating format that the user selected on the active service.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Rating {
     AniList100,
     AniList10Decimal,
@@ -84,14 +88,15 @@ pub enum Rating {
     MyAnimeList,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Anime {
     pub id: i32,
     pub romaji: String,
     pub english: String,
     pub japanese: String,
     pub synonyms: Vec<String>,
-    /// Titles that the user added for file recognition.
+    /// Titles that the user added for file recognition. They come only from the v1 settings.
+    #[serde(skip)]
     pub user_titles: Vec<String>,
     pub kind: AnimeType,
     pub status: AiringStatus,
@@ -126,14 +131,17 @@ impl Anime {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ListEntry {
+    /// The id of the entry on the service. 0 when unknown.
+    pub id: i64,
     pub anime_id: i32,
     pub watched_episodes: i32,
     /// User score from 0 to 100.
     pub score: i32,
     pub status: ListStatus,
     pub rewatched_times: i32,
+    pub rewatching: bool,
     pub date_started: FuzzyDate,
     pub date_completed: FuzzyDate,
     /// Unix time in seconds. 0 when unknown.
@@ -141,14 +149,20 @@ pub struct ListEntry {
     pub notes: String,
 }
 
-/// All the data that the application reads from the v1 data folder.
+/// The data from the v1 data folder and from the state file.
 #[derive(Clone, Debug)]
 pub struct Data {
     pub service: Service,
+    /// The name of the user on the service.
+    pub account: String,
     pub rating: Rating,
     pub title_language: TitleLanguage,
     pub anime: BTreeMap<i32, Anime>,
     pub entries: BTreeMap<i32, ListEntry>,
+    /// The queue of changes that the service does not have yet.
+    pub changes: BTreeMap<i32, Change>,
+    /// Unix time in seconds of the last synchronization. 0 when there was none.
+    pub synchronized: i64,
     pub library_folders: Vec<PathBuf>,
     pub poster_dir: PathBuf,
     /// The text of `anime-relations.txt`, or an empty text.
@@ -159,10 +173,13 @@ impl Data {
     pub fn empty(service: Service, rating: Rating) -> Self {
         Self {
             service,
+            account: String::new(),
             rating,
             title_language: TitleLanguage::Romaji,
             anime: BTreeMap::new(),
             entries: BTreeMap::new(),
+            changes: BTreeMap::new(),
+            synchronized: 0,
             library_folders: Vec::new(),
             poster_dir: PathBuf::new(),
             relations: String::new(),

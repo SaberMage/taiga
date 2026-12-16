@@ -66,6 +66,16 @@ required_stages = []   # activate (["unit"] or ["unit","int"]) when you cover it
   list of known video types. `path_to_open` in `folders.rs` is the only source of these paths.
 - **cite:** <https://github.com/erengy/taiga/issues/1232>
 
+### 1.5 The state of the user is lost (`REQ-HAZARD-STATE-CORRUPT`)
+
+- **Failure:** The application cannot read the state file, starts with an empty queue, and then writes
+  over the file. Or two instances write the same file, and the last one removes the edits of the
+  other.
+- **Invariant:** A load error leaves the file as it is, and the application does not permit edits. A
+  second instance cannot lock the state folder.
+- **Mapping / notes:** `load` and `lock` in `crates/taiga-core/src/state.rs`.
+- **cite:** This project has made a commitment never to introduce this failure.
+
 ## 2. Data formats
 
 ### 2.1 The v1 files are not well-formed XML (`REQ-HAZARD-V1-XML`)
@@ -75,3 +85,40 @@ required_stages = []   # activate (["unit"] or ["unit","int"]) when you cover it
 - **Invariant:** The reader loads a file that has both defects.
 - **Mapping / notes:** The reader cleans the text before it parses the text.
 - **cite:** `src/compat/common.cpp`.
+
+## 3. Synchronization
+
+### 3.1 An edit is lost (`REQ-HAZARD-EDIT-LOST`)
+
+- **Failure:** The list of the service replaces an edit that waits in the queue. Or the user edits an
+  entry during a request, and the answer removes the new edit from the queue. Or an edit dialog that
+  was open during a merge writes the old values back.
+- **Invariant:** A field leaves the queue only when the service has the same value. The edit dialog
+  changes only the fields that the user edited.
+- **Mapping / notes:** `merge`, `complete`, and `rebase` in `crates/taiga-core/src/changes.rs`.
+- **cite:** `modifiedWhileProcessing_` in `src/sync/queue.cpp`.
+
+### 3.2 A partial answer removes entries (`REQ-HAZARD-SYNC-PARTIAL`)
+
+- **Failure:** AniList sends an error together with a part of the list, or a maximum of 500 entries in
+  one answer. The merge then removes each entry that is not in the answer.
+- **Invariant:** The client returns the complete list or an error. One entry that it cannot read is an
+  error.
+- **Mapping / notes:** `fetch` in `crates/taiga-core/src/anilist.rs`.
+- **cite:** `MediaListCollection` in `docs/reference/anilist-api.graphql`.
+
+### 3.3 The changes go to a different account (`REQ-HAZARD-SYNC-ACCOUNT`)
+
+- **Failure:** The token in the v1 settings belongs to a different user. The application writes the
+  changes into the list of that user.
+- **Invariant:** The client compares the owner of the token with the account before it gets the list.
+- **Mapping / notes:** `fetch` is always the first step of a synchronization.
+- **cite:** This project has made a commitment never to introduce this failure.
+
+### 3.4 The access token becomes visible (`REQ-HAZARD-TOKEN-SECRET`)
+
+- **Failure:** An error message, a log, or the state file contains the token. The token gives full
+  access to the account.
+- **Invariant:** No error message contains the token. The state has no field for the token.
+- **Mapping / notes:** `AniList` in `anilist.rs` has no `Debug` implementation.
+- **cite:** `src/taiga/accounts.cpp` keeps the token away from the other settings.

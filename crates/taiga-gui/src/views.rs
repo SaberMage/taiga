@@ -14,6 +14,7 @@ use taiga_core::list::{Column, progress_ratio};
 use taiga_core::{Anime, ListEntry, format};
 
 use crate::app::App;
+use crate::dialogs;
 
 const ROW_HEIGHT: f32 = 24.0;
 const CARD_HEIGHT: f32 = 210.0;
@@ -76,7 +77,7 @@ pub fn list(app: &mut App, ui: &mut Ui) {
         Column::LastUpdated,
     ];
     let data = app.data.clone();
-    let (mut sort, mut clicks) = (app.sort, None);
+    let (mut sort, mut clicks, mut action) = (app.sort, None, None);
     TableBuilder::new(ui)
         .striped(true)
         .sense(Sense::click())
@@ -115,6 +116,9 @@ pub fn list(app: &mut App, ui: &mut Ui) {
                 row.col(|ui| cell(ui, format::season(anime.date_started)));
                 row.col(|ui| cell(ui, format::relative_time(entry.last_updated, now())));
                 let response = row.response();
+                if let Some(new) = dialogs::menu(app, &response, id) {
+                    action = Some((id, new));
+                }
                 if response.clicked() || response.double_clicked() {
                     clicks = Some((response, id));
                 }
@@ -123,6 +127,9 @@ pub fn list(app: &mut App, ui: &mut Ui) {
     app.sort = sort;
     if let Some((response, id)) = clicks {
         anime_clicks(app, &response, id);
+    }
+    if let Some((id, action)) = action {
+        app.act(id, action);
     }
 }
 
@@ -143,7 +150,7 @@ pub fn cards(app: &mut App, ui: &mut Ui) {
     }
     let (columns, width) = card_grid(ui.available_width() - ui.spacing().scroll.bar_width);
     ui.spacing_mut().item_spacing = Vec2::splat(CARD_SPACING);
-    let mut clicks = None;
+    let (mut clicks, mut action) = (None, None);
     ScrollArea::vertical().auto_shrink(false).show_rows(
         ui,
         CARD_HEIGHT,
@@ -153,6 +160,9 @@ pub fn cards(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     for id in app.rows.iter().skip(row * columns).take(columns) {
                         let response = card(app, ui, *id, width);
+                        if let Some(new) = dialogs::menu(app, &response, *id) {
+                            action = Some((*id, new));
+                        }
                         if response.clicked() || response.double_clicked() {
                             clicks = Some((response, *id));
                         }
@@ -163,6 +173,9 @@ pub fn cards(app: &mut App, ui: &mut Ui) {
     );
     if let Some((response, id)) = clicks {
         anime_clicks(app, &response, id);
+    }
+    if let Some((id, action)) = action {
+        app.act(id, action);
     }
 }
 
@@ -363,7 +376,7 @@ pub fn library(app: &mut App, ui: &mut Ui) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -383,7 +396,7 @@ mod tests {
 
     type Opened = Rc<RefCell<Vec<PathBuf>>>;
 
-    fn harness(page: Page) -> (tempfile::TempDir, Opened, Harness<'static, App>) {
+    pub fn harness(page: Page) -> (tempfile::TempDir, Opened, Harness<'static, App>) {
         let dir = tempfile::tempdir().unwrap();
         for file in ["Alpha/Alpha - 03.mkv", "Alpha/notes.txt", "Beta - 01.mkv"] {
             let path = dir.path().join(file);
@@ -494,6 +507,7 @@ mod tests {
             (Page::List, "list"),
             (Page::Cards, "cards"),
             (Page::Library, "library"),
+            (Page::List, "edit"),
         ] {
             let data = taiga_core::v1::load(&taiga_core::v1::default_dir().unwrap()).unwrap();
             let recognizer = Recognizer::new(&data);
@@ -515,6 +529,21 @@ mod tests {
                     egui_extras::install_image_loaders(&cc.egui_ctx);
                     app
                 });
+            if name == "edit" {
+                // The state file is in a temporary folder, and there is no connection.
+                let file = out.join("screenshot-state.json");
+                let connect = Box::new(|| Err("No connection".to_owned()));
+                let app = harness.state_mut();
+                app.sync = Some(crate::sync::Sync::new(file, connect));
+                let id = app
+                    .data
+                    .entries
+                    .values()
+                    .find(|e| e.status == ListStatus::Watching);
+                let id = id.unwrap().anime_id;
+                app.act(id, dialogs::Action::Watched(1));
+                app.act(id, dialogs::Action::Edit);
+            }
             for _ in 0..40 {
                 harness.step();
                 std::thread::sleep(std::time::Duration::from_millis(50));

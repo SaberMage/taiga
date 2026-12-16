@@ -11,6 +11,8 @@ use taiga_core::list::{self, Column, Filter, Sort};
 use taiga_core::recognition::Recognizer;
 use taiga_core::{Data, FuzzyDate, ListStatus, format};
 
+use crate::dialogs::{Action, Dialog};
+use crate::sync::Sync;
 use crate::views;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -35,6 +37,9 @@ pub struct App {
     pub data: Arc<Data>,
     error: Option<String>,
     open: Open,
+    /// Without it, the user cannot edit the list.
+    pub sync: Option<Sync>,
+    pub dialog: Option<Dialog>,
     pub page: Page,
     list_page: Page,
     pub filter: Filter,
@@ -78,6 +83,8 @@ impl App {
             data: Arc::new(data),
             error,
             open,
+            sync: None,
+            dialog: None,
             page: Page::List,
             list_page: Page::List,
             sort: Sort::default(),
@@ -99,6 +106,11 @@ impl App {
         self.sort = prefs.sort;
         self.list_page = prefs.list_page;
         self.page = prefs.list_page;
+    }
+
+    /// The views must use the new data.
+    pub fn refresh(&mut self) {
+        self.applied = None;
     }
 
     pub fn start_scan(&mut self, ctx: &egui::Context) {
@@ -237,13 +249,50 @@ impl App {
             if ui.button("Play random anime").clicked() {
                 self.play_random();
             }
+            self.sync_toolbar(ui);
         });
+    }
+}
+
+impl App {
+    fn sync_toolbar(&mut self, ui: &mut egui::Ui) {
+        let Some(sync) = &self.sync else {
+            return;
+        };
+        let running = sync.is_running();
+        ui.separator();
+        let selected = self
+            .selected_anime
+            .filter(|id| self.data.entries.contains_key(id));
+        let edit = ui.add_enabled(selected.is_some(), egui::Button::new("Edit"));
+        if let Some(id) = selected.filter(|_| edit.clicked()) {
+            self.act(id, Action::Edit);
+        }
+        let hint = format!(
+            "Last synchronization: {}",
+            match self.data.synchronized {
+                0 => "never".into(),
+                time => format::relative_time(time, chrono::Utc::now().timestamp()),
+            }
+        );
+        let button = ui.add_enabled(!running, egui::Button::new("Synchronize"));
+        if button.on_hover_text(hint).clicked() {
+            self.start_sync(ui.ctx());
+        }
+        let count = self.data.changes.len();
+        if count > 0 && ui.button(format!("Changes ({count})")).clicked() {
+            self.dialog = Some(Dialog::Changes);
+        }
+        if running {
+            ui.spinner();
+        }
     }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_scan();
+        self.receive_sync(ui.ctx());
         egui::Panel::left("sidebar")
             .exact_size(160.0)
             .resizable(false)
@@ -273,6 +322,7 @@ impl eframe::App for App {
                 Page::Library => views::library(self, ui),
             }
         });
+        self.show_dialog(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

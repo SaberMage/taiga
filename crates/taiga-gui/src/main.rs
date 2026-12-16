@@ -1,15 +1,45 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod dialogs;
+mod sync;
 mod views;
 
 use app::App;
+use sync::Sync;
+use taiga_core::anilist::AniList;
+use taiga_core::changes::Remote;
+use taiga_core::{Data, Service, state, v1};
 
 // [impl->REQ-HAZARD-STATE-DIR]
 /// The name of the state folder. It must not be "taiga": see docs/KNOWN-HAZARDS.md, 1.1.
 const APP_ID: &str = "taiga-rs";
 
+// [impl->REQ-STATE-FILE]
+/// Loads the data of v1 and the state. `File` is the lock of the state folder.
+fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
+    let dir = v1::default_dir().ok_or("Cannot find the data folder. Set TAIGA_DATA.")?;
+    let mut data = v1::load(&dir)?;
+    if data.service != Service::AniList {
+        return Ok((data, None));
+    }
+    let folder = eframe::storage_dir(APP_ID).ok_or("Cannot find the state folder.")?;
+    let lock = state::lock(&folder)?;
+    let file = state::path(&folder, &data);
+    state::load(&file, &mut data)?;
+    let connect = move || {
+        let token = v1::anilist_token(&dir)?;
+        Ok(Box::new(AniList::new(token)) as Box<dyn Remote>)
+    };
+    Ok((data, Some((Sync::new(file, Box::new(connect)), lock))))
+}
+
 fn main() -> eframe::Result {
+    let (data, sync) = match load() {
+        Ok((data, sync)) => (Ok(data), sync),
+        Err(error) => (Err(error), None),
+    };
+    let (sync, _lock) = sync.unzip();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Taiga")
@@ -23,11 +53,14 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            let data = taiga_core::v1::default_dir()
-                .ok_or_else(|| "Cannot find the data folder. Set TAIGA_DATA.".to_owned())
-                .and_then(|dir| taiga_core::v1::load(&dir));
             let open = |path: &std::path::Path| open::that_detached(path);
             let mut app = App::new(data, Box::new(open));
+            match app.data.service {
+                Service::AniList => app.sync = sync,
+                _ => {
+                    app.message = "Edits and synchronization are available only for AniList.".into()
+                }
+            }
             if let Some(prefs) = cc
                 .storage
                 .and_then(|s| eframe::get_value(s, eframe::APP_KEY))

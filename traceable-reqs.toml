@@ -85,6 +85,38 @@ id = "REQ-VIEW-CARDS"
 title = "The card view shows the anime list as a responsive grid of cards with poster, progress, and summary"
 required_stages = ["doc", "impl", "unit"]
 
+# M2: edits and synchronization (docs/plans/M2-EDIT-SYNC-PLAN.md)
+
+[[requirements]]
+id = "REQ-STATE-FILE"
+title = "The application keeps the list and the waiting changes in its own state file"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-EDIT-ENTRY"
+title = "The user can edit all fields of a list entry and can remove the entry"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-EDIT-WATCHED"
+title = "The user can mark the next episode as watched, and the dates and the status follow the upstream rules"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-SYNC-FETCH"
+title = "A synchronization gets the complete list from AniList and merges it with the local list"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-SYNC-SEND"
+title = "A synchronization sends only the changed fields, and a change leaves the queue only after AniList accepts it"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-VIEW-CHANGES"
+title = "The user can see each waiting change with the reason of a refusal, and can discard it"
+required_stages = ["doc", "impl", "unit"]
+
 # KNOWN-HAZARDS (docs/KNOWN-HAZARDS.md)
 
 [[requirements]]
@@ -110,4 +142,29 @@ required_stages = ["impl", "unit"]
 [[requirements]]
 id = "REQ-HAZARD-OPEN-VIDEO-ONLY"
 title = "The application opens only video files from a library folder"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-STATE-CORRUPT"
+title = "A damaged state file stays on the disk, and two instances never write the same state"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-EDIT-LOST"
+title = "A merge, a failure, or an edit during a request never loses an edit of the user"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-SYNC-PARTIAL"
+title = "An incomplete or incorrect answer of the service never changes the local list"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-SYNC-ACCOUNT"
+title = "The application never uses the authorization of one account with the list of a different account"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-HAZARD-TOKEN-SECRET"
+title = "No message and no state file contains the access token"
 required_stages = ["impl", "unit"]

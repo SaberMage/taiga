@@ -1,6 +1,6 @@
 //! Text for the views. Source: upstream `gui/utils/format.cpp` and the `*_ratings.cpp` files.
 
-use crate::{AiringStatus, AnimeType, FuzzyDate, ListStatus, Rating};
+use crate::{AiringStatus, AnimeType, FuzzyDate, ListStatus, Rating, Service};
 
 pub fn number(value: i32) -> String {
     if value > 0 {
@@ -60,6 +60,23 @@ pub fn list_status(value: ListStatus) -> &'static str {
         ListStatus::Paused => "Paused",
         ListStatus::Dropped => "Dropped",
         ListStatus::Planning => "Planning",
+    }
+}
+
+pub fn service(value: Service) -> &'static str {
+    match value {
+        Service::MyAnimeList => "MyAnimeList",
+        Service::Kitsu => "Kitsu",
+        Service::AniList => "AniList",
+    }
+}
+
+/// The scores that the user can select on AniList. Source: upstream `anilist_ratings.cpp`.
+pub fn rating_values(system: Rating) -> &'static [i32] {
+    match system {
+        Rating::AniList5 => &[0, 10, 30, 50, 70, 90],
+        Rating::AniList3 => &[0, 35, 60, 85],
+        _ => &[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
     }
 }
 

@@ -1,9 +1,10 @@
 use std::cmp::Ordering;
 
 use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
+use serde::{Deserialize, Serialize};
 
 /// A date in which each part can be unknown (0). An unknown part sorts after each known part.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FuzzyDate {
     pub year: u16,
     pub month: u8,
@@ -24,6 +25,42 @@ impl FuzzyDate {
             month: next().parse().unwrap_or(0),
             day: next().parse().unwrap_or(0),
         }
+    }
+
+    /// Reads a date that the user typed: nothing, `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`.
+    pub fn from_input(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Some(Self::default());
+        }
+        let parts: Option<Vec<u32>> = text
+            .split('-')
+            .map(|p| p.parse().ok().filter(|n| *n > 0))
+            .collect();
+        let (year, month, day) = match parts?[..] {
+            [year] => (year, 0, 0),
+            [year, month] => (year, month, 0),
+            [year, month, day] => (year, month, day),
+            _ => return None,
+        };
+        let valid = (1900..=9999).contains(&year)
+            && NaiveDate::from_ymd_opt(year as i32, month.max(1), day.max(1)).is_some();
+        valid.then(|| Self::new(year as u16, month as u8, day as u8))
+    }
+
+    /// The text that `from_input` reads.
+    pub fn to_input(self) -> String {
+        match self {
+            Self { year: 0, .. } => String::new(),
+            Self { month: 0, .. } => format!("{:04}", self.year),
+            Self { day: 0, .. } => format!("{:04}-{:02}", self.year, self.month),
+            _ => format!("{:04}-{:02}-{:02}", self.year, self.month, self.day),
+        }
+    }
+
+    /// The current date of the user.
+    pub fn today() -> Self {
+        chrono::Local::now().date_naive().into()
     }
 
     /// The current date in Japan, where the broadcast dates apply.
@@ -70,6 +107,25 @@ impl PartialOrd for FuzzyDate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [unit->REQ-EDIT-ENTRY]
+    #[test]
+    fn reads_the_dates_that_the_user_types() {
+        for text in ["", "2024", "2024-05", "2024-02-29"] {
+            assert_eq!(FuzzyDate::from_input(text).unwrap().to_input(), text);
+        }
+        for text in [
+            "x",
+            "24",
+            "2024-13",
+            "2024-00",
+            "2023-02-29",
+            "2024-05-01-1",
+            "2024-5-",
+        ] {
+            assert_eq!(FuzzyDate::from_input(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn unknown_parts_sort_last() {

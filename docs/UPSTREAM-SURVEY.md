@@ -24,9 +24,9 @@ a rule before you write the rule in Rust. The terms are in `CONTEXT.md`.
 | Sort, secondary sort, and filters | `gui/models/anime_list_proxy_model.cpp` | M1 |
 | v1 data reader | `compat/` | M1, read only |
 | Posters | `gui/utils/image_provider.cpp` | M1, without a disk cache |
-| Anime details and entry editor | `gui/media/` | Later |
+| Anime details and entry editor | `gui/media/` | M2, only the entry editor |
 | Search and seasons | `gui/search/`, `sync/` | Later |
-| Service synchronization and queue | `sync/` | Later |
+| Service synchronization and queue | `sync/` | M2, only AniList |
 | Playback detection | `track/`, `deps/anisthesia` | Later |
 | Library view | `gui/library/`, `gui/models/library_model.cpp`, `track/scanner.cpp` | M1, without rename, delete, and move |
 | Recognition of file names | `track/recognition*`, `deps/anitomy` | M1 |

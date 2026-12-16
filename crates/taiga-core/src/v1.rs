@@ -53,6 +53,7 @@ pub fn load(dir: &Path) -> Result<Data, String> {
         }
     };
     let mut data = Data::empty(service, rating);
+    data.account = username.into();
 
     data.title_language = match attribute(find(&["program", "list", "action"]), "titlelang") {
         "english" => TitleLanguage::English,
@@ -99,6 +100,17 @@ pub fn load(dir: &Path) -> Result<Data, String> {
         .collect();
 
     Ok(data)
+}
+
+/// Reads the AniList access token. The caller must not save it or show it.
+pub fn anilist_token(dir: &Path) -> Result<String, String> {
+    let settings = read(&dir.join("settings.xml"))?;
+    let settings = parse(&settings, "settings.xml")?;
+    let account = child(settings.root_element(), "account").and_then(|n| child(n, "anilist"));
+    match attribute(account, "token") {
+        "" => Err("There is no AniList authorization. Authorize the account in Taiga v1.".into()),
+        token => Ok(token.into()),
+    }
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -212,11 +224,13 @@ fn read_anime(node: Node, service: &str) -> Option<Anime> {
 
 fn read_entry(node: Node) -> ListEntry {
     ListEntry {
+        id: value(node, "library_id"),
         anime_id: value(node, "id"),
         watched_episodes: value(node, "progress"),
         score: value(node, "score"),
         status: ListStatus::from_disk(value(node, "status")),
         rewatched_times: value(node, "rewatched_times"),
+        rewatching: value::<i32>(node, "rewatching") != 0,
         date_started: FuzzyDate::parse(&text(node, "date_start")),
         date_completed: FuzzyDate::parse(&text(node, "date_end")),
         last_updated: value(node, "last_updated"),
@@ -294,6 +308,7 @@ mod tests {
         let entry = &data.entries[&5114];
         assert_eq!(entry.status, ListStatus::Completed);
         assert_eq!((entry.watched_episodes, entry.score), (64, 100));
+        assert_eq!((entry.id, entry.rewatching), (123_456_789, false));
         assert_eq!(entry.notes, "Best & brightest");
         assert_eq!(data.entries[&1].date_started, FuzzyDate::new(2024, 5, 0));
         assert_eq!(data.entries[&1].last_updated, 0);
