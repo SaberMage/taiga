@@ -83,7 +83,10 @@ impl App {
     pub fn act(&mut self, id: i32, action: Action) {
         if let Action::Add(status) = action {
             let now = chrono::Utc::now().timestamp();
-            if self.commit(|d| changes::add(d, id, status, now)).is_some() {
+            if self
+                .commit_edit(|d| changes::add(d, id, status, now))
+                .is_some()
+            {
                 let name = format::list_status(status);
                 self.message = format!("{}: added as {name}", self.title_of(id));
                 // The library can have files that nobody could recognize before.
@@ -111,7 +114,7 @@ impl App {
 
     fn save_entry(&mut self, entry: ListEntry) -> bool {
         let now = chrono::Utc::now().timestamp();
-        self.commit(|data| changes::edit(data, entry, now))
+        self.commit_edit(|data| changes::edit(data, entry, now))
             .is_some()
     }
 
@@ -253,7 +256,7 @@ impl App {
         ui.horizontal(|ui| {
             let remove = ui.button("Remove").clicked();
             if remove {
-                self.commit(|data| changes::remove(data, id));
+                self.commit_edit(|data| changes::remove(data, id));
             }
             ui.button("Cancel").clicked() || remove
         })
@@ -279,7 +282,7 @@ impl App {
                         // A change that is on its way to the service is not discardable.
                         let button = ui.add_enabled(!running, egui::Button::new("Discard"));
                         if button.clicked() {
-                            self.commit(|data| changes::discard(data, *id));
+                            self.commit_edit(|data| changes::discard(data, *id));
                         }
                         ui.vertical(|ui| {
                             ui.strong(self.title_of(*id));

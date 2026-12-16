@@ -30,7 +30,7 @@ episode is 1.
 <!-- [doc->REQ-SYNC-FETCH] -->
 ## Scope: synchronization
 
-The button "Synchronize" starts the procedure. It never starts without the user.
+The button "Synchronize" starts the procedure. M4 adds an automatic start.
 
 1. The client checks that the authorization belongs to the account of the list.
 2. The client gets the complete list. If one part fails, the local list does not change.
@@ -63,7 +63,7 @@ account again in v1.
 
 - Kitsu and MyAnimeList. The active account is on AniList. With a different service, the list is
   read-only, and the application says so. A new service needs one implementation of `Remote`.
-- A window for the authorization, and an automatic synchronization.
+- A window for the authorization. M4 adds the automatic synchronization.
 - An anime that is not in the list. M3 adds it.
 - The history of watched episodes.
 

@@ -129,6 +129,13 @@ id = "REQ-ADD-ENTRY"
 title = "The user can add an anime to the list with a list status"
 required_stages = ["doc", "impl", "unit"]
 
+# M4: automatic synchronization (docs/plans/M4-AUTO-SYNC-PLAN.md)
+
+[[requirements]]
+id = "REQ-SYNC-AUTO"
+title = "With the permission of the user, a synchronization starts at the start, after an edit, and after a failure"
+required_stages = ["doc", "impl", "unit"]
+
 # KNOWN-HAZARDS (docs/KNOWN-HAZARDS.md)
 
 [[requirements]]

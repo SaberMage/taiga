@@ -27,10 +27,12 @@ pub enum Page {
 
 /// The choices that stay between sessions.
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Prefs {
     /// The list view or the card view.
     list_page: Page,
     sort: Sort,
+    automatic_sync: bool,
 }
 
 type Open = Box<dyn Fn(&Path) -> std::io::Result<()>>;
@@ -113,6 +115,9 @@ impl App {
         self.sort = prefs.sort;
         self.list_page = prefs.list_page;
         self.page = prefs.list_page;
+        if let Some(sync) = &mut self.sync {
+            sync.set_automatic(prefs.automatic_sync);
+        }
     }
 
     /// The views must use the new data.
@@ -298,6 +303,18 @@ impl App {
         if button.on_hover_text(hint).clicked() {
             self.start_sync(ui.ctx());
         }
+        let ready = self.data.synchronized != 0;
+        if let Some(sync) = &mut self.sync {
+            let mut automatic = sync.automatic();
+            let check = egui::Checkbox::new(&mut automatic, "Automatic");
+            let check = ui
+                .add_enabled(ready, check)
+                .on_hover_text("Synchronize at the start and 10 seconds after an edit")
+                .on_disabled_hover_text("Available after the first synchronization");
+            if check.changed() {
+                sync.set_automatic(automatic);
+            }
+        }
         let count = self.data.changes.len();
         if count > 0 && ui.button(format!("Changes ({count})")).clicked() {
             self.dialog = Some(Dialog::Changes);
@@ -312,6 +329,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_scan();
         self.receive_sync(ui.ctx());
+        self.synchronize_when_due(ui.ctx());
         self.receive_search();
         if std::mem::take(&mut self.scan_wanted) {
             self.start_scan(ui.ctx());
@@ -356,6 +374,7 @@ impl eframe::App for App {
         let prefs = Prefs {
             list_page: self.list_page,
             sort: self.sort,
+            automatic_sync: self.sync.as_ref().is_some_and(Sync::automatic),
         };
         eframe::set_value(storage, eframe::APP_KEY, &prefs);
     }

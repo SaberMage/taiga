@@ -3,11 +3,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 
 use taiga_core::changes::{self, Error, Merged, Pending, Remote, RemoteList};
 use taiga_core::{Anime, Data, ListEntry, format, state};
 
 use crate::app::App;
+
+/// Edits in a row go to the service together. Source: upstream `sync/queue.cpp`.
+const AFTER_EDIT: Duration = Duration::from_secs(10);
+const AFTER_FAILURE: Duration = Duration::from_secs(5 * 60);
 
 type Connect = Box<dyn Fn() -> Result<Box<dyn Remote>, String>>;
 
@@ -32,6 +37,10 @@ pub struct Sync {
     connect: Connect,
     events: Option<Receiver<Event>>,
     report: Report,
+    /// The user permits a synchronization without a click.
+    automatic: bool,
+    /// The time of the next automatic synchronization.
+    due: Option<Instant>,
 }
 
 impl Sync {
@@ -42,7 +51,18 @@ impl Sync {
             connect,
             events: None,
             report: Report::default(),
+            automatic: false,
+            due: None,
         }
+    }
+
+    pub fn automatic(&self) -> bool {
+        self.automatic
+    }
+
+    pub fn set_automatic(&mut self, automatic: bool) {
+        self.automatic = automatic;
+        self.due = automatic.then(Instant::now);
     }
 
     pub fn is_running(&self) -> bool {
@@ -65,17 +85,47 @@ impl App {
         Some(result)
     }
 
+    /// Saves a change that the user made.
+    pub fn commit_edit<T>(&mut self, change: impl FnOnce(&mut Data) -> T) -> Option<T> {
+        let result = self.commit(change);
+        if let Some(sync) = self.sync.as_mut().filter(|_| result.is_some()) {
+            sync.due = Some(Instant::now() + AFTER_EDIT);
+        }
+        result
+    }
+
+    // [impl->REQ-SYNC-AUTO]
+    /// Starts an automatic synchronization at the correct time. The user must do the first one.
+    pub fn synchronize_when_due(&mut self, ctx: &egui::Context) {
+        let Some(sync) = &self.sync else {
+            return;
+        };
+        let Some(due) = sync.due else {
+            return;
+        };
+        if !sync.automatic || sync.is_running() || self.data.synchronized == 0 {
+            return;
+        }
+        let wait = due.saturating_duration_since(Instant::now());
+        if wait.is_zero() {
+            self.start_sync(ctx);
+        } else {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
     // [impl->REQ-SYNC-FETCH]
     /// Gets the list first, so that the merge finds the edits that the user made in other places.
     pub fn start_sync(&mut self, ctx: &egui::Context) {
         let Some(sync) = self.sync.as_mut().filter(|s| !s.is_running()) else {
             return;
         };
+        sync.due = None;
         let remote = match (sync.connect)() {
             Ok(remote) => remote,
             Err(error) => {
                 self.message = error;
-                return;
+                return self.stop_sync(true);
             }
         };
         let (sender, receiver) = channel();
@@ -128,7 +178,7 @@ impl App {
                     });
                     let Some(merged) = merged else {
                         // The message already contains the reason.
-                        return self.stop_sync();
+                        return self.stop_sync(true);
                     };
                     if merged.new_anime {
                         self.start_scan(ctx);
@@ -138,7 +188,7 @@ impl App {
                 }
                 Event::List(_, Err(error)) => {
                     self.message = error.message;
-                    return self.stop_sync();
+                    return self.stop_sync(true);
                 }
                 Event::Answer(answer) => {
                     let (pending, answer) = *answer;
@@ -151,15 +201,15 @@ impl App {
                         .commit(|data| changes::complete(data, &pending, answer))
                         .is_none()
                     {
-                        return self.stop_sync();
+                        return self.stop_sync(true);
                     }
                 }
                 Event::Done => {
-                    self.message = self.sync.as_ref().map_or(String::new(), |s| {
-                        let name = format::service(self.data.service);
-                        summary(name, &s.report)
-                    });
-                    self.stop_sync();
+                    let Some(sync) = &self.sync else {
+                        return;
+                    };
+                    self.message = summary(format::service(self.data.service), &sync.report);
+                    self.stop_sync(sync.report.failure.is_some());
                 }
             }
         }
@@ -171,9 +221,13 @@ impl App {
         }
     }
 
-    fn stop_sync(&mut self) {
+    fn stop_sync(&mut self, failed: bool) {
         if let Some(sync) = &mut self.sync {
             sync.events = None;
+            if failed {
+                // This also replaces the time after an edit, so a broken connection stays quiet.
+                sync.due = Some(Instant::now() + AFTER_FAILURE);
+            }
         }
     }
 }
@@ -420,6 +474,83 @@ mod tests {
         test.synchronize();
         assert_eq!(test.message(), "It failed. 0 changes sent.");
         assert_eq!(test.app.state().data.changes.len(), 2);
+    }
+
+    impl Test {
+        /// Makes the automatic synchronization due now, and waits until it stops.
+        fn wait(&mut self) {
+            self.app.state_mut().sync.as_mut().unwrap().due = Some(Instant::now());
+            for _ in 0..200 {
+                self.app.step();
+                let sync = self.app.state().sync.as_ref().unwrap();
+                if !sync.is_running() && sync.due.is_none_or(|due| due > Instant::now()) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("The synchronization does not stop.");
+        }
+
+        fn seconds_left(&self) -> Option<u64> {
+            let due = self.app.state().sync.as_ref().unwrap().due?;
+            Some((due - Instant::now()).as_secs_f32().round() as u64)
+        }
+    }
+
+    // [unit->REQ-SYNC-AUTO]
+    #[test]
+    fn an_automatic_synchronization_needs_the_user_one_time() {
+        let mut test = start(false);
+        // The check box is not available, and the preference has no effect.
+        test.click("Automatic");
+        assert!(!test.app.state().sync.as_ref().unwrap().automatic());
+        test.app
+            .state_mut()
+            .sync
+            .as_mut()
+            .unwrap()
+            .set_automatic(true);
+        test.app.step();
+        assert!(!test.app.state().sync.as_ref().unwrap().is_running());
+
+        test.synchronize();
+        test.menu("Alpha", "Mark episode 3 as watched");
+        assert_eq!(test.seconds_left(), Some(10));
+        assert_eq!(test.app.state().data.changes.len(), 1);
+        test.wait();
+        assert!(test.app.state().data.changes.is_empty());
+        assert_eq!(test.seconds_left(), None);
+    }
+
+    // [unit->REQ-SYNC-AUTO]
+    #[test]
+    fn without_the_permission_nothing_goes_to_the_service() {
+        let mut test = start(false);
+        test.synchronize();
+        test.menu("Alpha", "Mark episode 3 as watched");
+        test.app.state_mut().sync.as_mut().unwrap().due = Some(Instant::now());
+        for _ in 0..5 {
+            test.app.step();
+        }
+        assert!(!test.app.state().sync.as_ref().unwrap().is_running());
+        assert_eq!(test.app.state().data.changes.len(), 1);
+    }
+
+    // [unit->REQ-SYNC-AUTO]
+    #[test]
+    fn a_failure_waits_five_minutes() {
+        let mut test = start(true);
+        test.app.state_mut().commit(|data| data.synchronized = 1);
+        test.menu("Alpha", "Mark episode 3 as watched");
+        test.app
+            .state_mut()
+            .sync
+            .as_mut()
+            .unwrap()
+            .set_automatic(true);
+        test.wait();
+        assert_eq!(test.seconds_left(), Some(300));
+        assert_eq!(test.app.state().data.changes.len(), 1);
     }
 
     // [unit->REQ-STATE-FILE]
