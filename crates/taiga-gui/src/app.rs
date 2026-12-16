@@ -1,0 +1,285 @@
+//! The state of the application, the sidebar, and the toolbar.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+
+use serde::{Deserialize, Serialize};
+use taiga_core::folders::{self, Item};
+use taiga_core::list::{self, Column, Filter, Sort};
+use taiga_core::recognition::Recognizer;
+use taiga_core::{Data, FuzzyDate, ListStatus, format};
+
+use crate::views;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Page {
+    #[default]
+    List,
+    Cards,
+    Library,
+}
+
+/// The choices that stay between sessions.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Prefs {
+    /// The list view or the card view.
+    list_page: Page,
+    sort: Sort,
+}
+
+type Open = Box<dyn Fn(&Path) -> std::io::Result<()>>;
+
+pub struct App {
+    pub data: Arc<Data>,
+    error: Option<String>,
+    open: Open,
+    pub page: Page,
+    list_page: Page,
+    pub filter: Filter,
+    pub sort: Sort,
+    /// The result of the filter and the sort. It changes only when one of them changes.
+    pub rows: Vec<i32>,
+    applied: Option<(Filter, Sort)>,
+    pub today: FuzzyDate,
+    pub posters: HashSet<i32>,
+    pub selected_anime: Option<i32>,
+    pub roots: Vec<Item>,
+    pub root: usize,
+    scan: Option<Receiver<Vec<Result<Item, String>>>>,
+    pub expanded: HashSet<PathBuf>,
+    pub selected_path: Option<PathBuf>,
+    pub message: String,
+}
+
+impl App {
+    pub fn new(data: Result<Data, String>, open: Open) -> Self {
+        let (data, error) = match data {
+            Ok(data) => (data, None),
+            Err(error) => {
+                let (service, rating) =
+                    (taiga_core::Service::AniList, taiga_core::Rating::AniList10);
+                (Data::empty(service, rating), Some(error))
+            }
+        };
+        let posters = std::fs::read_dir(&data.poster_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|file| file.path().file_stem()?.to_str()?.parse().ok())
+            .collect();
+        let watching = data.count(Some(ListStatus::Watching)) > 0;
+        Self {
+            filter: Filter {
+                status: watching.then_some(ListStatus::Watching),
+                ..Default::default()
+            },
+            data: Arc::new(data),
+            error,
+            open,
+            page: Page::List,
+            list_page: Page::List,
+            sort: Sort::default(),
+            rows: Vec::new(),
+            applied: None,
+            today: FuzzyDate::today_in_japan(),
+            posters,
+            selected_anime: None,
+            roots: Vec::new(),
+            root: 0,
+            scan: None,
+            expanded: HashSet::new(),
+            selected_path: None,
+            message: String::new(),
+        }
+    }
+
+    pub fn set_prefs(&mut self, prefs: Prefs) {
+        self.sort = prefs.sort;
+        self.list_page = prefs.list_page;
+        self.page = prefs.list_page;
+    }
+
+    pub fn start_scan(&mut self, ctx: &egui::Context) {
+        let (sender, receiver) = channel();
+        let (data, ctx) = (self.data.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let recognizer = Recognizer::new(&data);
+            let scan = |folder| folders::scan(folder, &recognizer);
+            // The receiver is gone if the user closed the application.
+            let _ = sender.send(data.library_folders.iter().map(|f| scan(f)).collect());
+            ctx.request_repaint();
+        });
+        self.scan = Some(receiver);
+    }
+
+    fn receive_scan(&mut self) {
+        let Some(result) = self.scan.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.scan = None;
+        self.roots.clear();
+        for root in result {
+            match root {
+                Ok(root) => self.roots.push(root),
+                Err(error) => self.message = error,
+            }
+        }
+        self.root = self.root.min(self.roots.len().saturating_sub(1));
+    }
+
+    // [impl->REQ-PLAY]
+    pub fn play(&mut self, item: &Item) {
+        let Some(path) = folders::path_to_open(item) else {
+            return;
+        };
+        self.message = match (self.open)(path) {
+            Ok(()) => format!("Playing {}", item.name),
+            Err(error) => format!("Cannot open {}: {error}", item.name),
+        };
+    }
+
+    /// Plays the next episode of the selected anime, or of the anime that the user watched last.
+    pub fn play_next(&mut self) {
+        let file = match self.selected_anime {
+            Some(id) => folders::next_file(&self.data, &self.roots, id),
+            None => folders::playable(&self.data, &self.roots).first().copied(),
+        };
+        self.play_or_explain(file.cloned());
+    }
+
+    fn play_random(&mut self) {
+        let files = folders::playable(&self.data, &self.roots);
+        // The clock is sufficiently random for this choice.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize / 100);
+        let file = files.get(nanos % files.len().max(1)).copied().cloned();
+        self.play_or_explain(file);
+    }
+
+    fn play_or_explain(&mut self, file: Option<Item>) {
+        match file {
+            Some(file) => self.play(&file),
+            None => self.message = "The next episode is not in the library folders.".into(),
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        ui.strong("Anime list");
+        let statuses = ListStatus::IN_LIST.map(Some);
+        for status in std::iter::once(None).chain(statuses) {
+            let name = status.map_or("All", format::list_status);
+            let text = format!("{name} ({})", self.data.count(status));
+            let current = self.page != Page::Library && self.filter.status == status;
+            if ui.selectable_label(current, text).clicked() {
+                self.filter.status = status;
+                self.page = self.list_page;
+            }
+        }
+        ui.add_space(8.0);
+        ui.strong("Files");
+        let library = self.page == Page::Library;
+        if ui.selectable_label(library, "Library").clicked() {
+            self.page = Page::Library;
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if self.page == Page::Library {
+                let name = |app: &Self, i: usize| app.roots.get(i).map(|r| r.name.clone());
+                egui::ComboBox::from_label("Location")
+                    .selected_text(name(self, self.root).unwrap_or("No library folder".into()))
+                    .show_ui(ui, |ui| {
+                        for i in 0..self.roots.len() {
+                            let text = name(self, i).unwrap_or_default();
+                            ui.selectable_value(&mut self.root, i, text);
+                        }
+                    });
+                if self.scan.is_some() {
+                    ui.spinner();
+                } else if ui.button("Scan again").clicked() {
+                    self.start_scan(ui.ctx());
+                }
+            } else {
+                for (page, name) in [(Page::List, "List"), (Page::Cards, "Cards")] {
+                    if ui.selectable_label(self.page == page, name).clicked() {
+                        self.page = page;
+                        self.list_page = page;
+                    }
+                }
+                let arrow = if self.sort.primary.descending {
+                    "▼"
+                } else {
+                    "▲"
+                };
+                let text = format!("Sort: {} {arrow}", self.sort.primary.column.name());
+                ui.menu_button(text, |ui| {
+                    for column in Column::ALL {
+                        let current = self.sort.primary.column == column;
+                        if ui.selectable_label(current, column.name()).clicked() {
+                            self.sort.select(column);
+                        }
+                    }
+                });
+                let search = egui::TextEdit::singleline(&mut self.filter.text)
+                    .hint_text("Search titles")
+                    .desired_width(220.0);
+                ui.add(search);
+            }
+            ui.separator();
+            if ui.button("Play next episode").clicked() {
+                self.play_next();
+            }
+            if ui.button("Play random anime").clicked() {
+                self.play_random();
+            }
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.receive_scan();
+        egui::Panel::left("sidebar")
+            .exact_size(160.0)
+            .resizable(false)
+            .show(ui, |ui| self.sidebar(ui));
+        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        egui::Panel::bottom("status").show(ui, |ui| {
+            let count = format!("{} anime", self.rows.len());
+            let idle = self.message.is_empty() && self.page != Page::Library;
+            ui.label(if idle { &count } else { &self.message });
+        });
+
+        let wanted = (self.filter.clone(), self.sort);
+        if self.applied.as_ref() != Some(&wanted) {
+            self.rows = list::select(&self.data, &self.filter, &self.sort, self.today);
+            self.applied = Some(wanted);
+        }
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(error) = &self.error {
+                ui.heading("Taiga cannot load the anime list");
+                ui.label(error);
+                return;
+            }
+            match self.page {
+                Page::List => views::list(self, ui),
+                Page::Cards => views::cards(self, ui),
+                Page::Library => views::library(self, ui),
+            }
+        });
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let prefs = Prefs {
+            list_page: self.list_page,
+            sort: self.sort,
+        };
+        eframe::set_value(storage, eframe::APP_KEY, &prefs);
+    }
+}
