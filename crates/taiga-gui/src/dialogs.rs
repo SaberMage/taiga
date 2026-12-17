@@ -202,7 +202,7 @@ impl App {
         }
     }
 
-    fn save_entry(&mut self, entry: ListEntry) -> bool {
+    pub fn save_entry(&mut self, entry: ListEntry) -> bool {
         let now = chrono::Utc::now().timestamp();
         self.commit_edit(|data| changes::edit(data, entry, now))
             .is_some()
@@ -523,7 +523,7 @@ fn set_rewatching(entry: &mut ListEntry, original: &ListEntry) {
     }
 }
 
-fn score(ui: &mut Ui, score: &mut i32, rating: Rating) -> Response {
+pub fn score(ui: &mut Ui, score: &mut i32, rating: Rating) -> Response {
     match rating {
         Rating::AniList100 => ui.add(DragValue::new(score).range(0..=100)),
         Rating::AniList10Decimal => {

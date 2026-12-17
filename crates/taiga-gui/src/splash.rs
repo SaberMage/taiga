@@ -9,10 +9,10 @@ use egui::{Align2, Color32, FontId, Key, Rect, Sense, Ui, Vec2, WidgetInfo, pos2
 use taiga_core::folders::{self, Item};
 use taiga_core::playing::Playing;
 use taiga_core::splash::{self, Mode, Stage};
-use taiga_core::{Data, ListStatus};
+use taiga_core::{Data, ListStatus, Rating};
 
 use crate::app::App;
-use crate::views;
+use crate::{dialogs, views};
 
 /// The title of the splash window. It is unique: the application finds the window by it.
 pub const TITLE: &str = "Taiga follow-up splash";
@@ -25,6 +25,8 @@ const STAGGER: f32 = 0.08;
 const RISE: f32 = 40.0;
 /// The "Ready to watch" mode shows this number of posters, at most.
 const READY_COUNT: usize = 5;
+/// "Finished" saves the score and the notes after this time. Until then, "Undo" stops it.
+const CONFIRM: f32 = 5.0;
 
 /// While the splash is armed, the application examines the player window this frequently. Thus
 /// the user does not see a black screen for a long time after the player closes.
@@ -49,6 +51,36 @@ pub enum Choice {
     /// "All unwatched anime": the splash changes to "Ready to watch".
     Unwatched,
     Desktop,
+    /// Saves the score and the notes of "Finished". Then the splash changes to "Ready to watch",
+    /// or it closes when `desktop` is true.
+    Save {
+        anime_id: i32,
+        score: i32,
+        notes: String,
+        desktop: bool,
+    },
+}
+
+/// The form of "Finished".
+#[derive(Clone, Debug)]
+pub struct Finished {
+    pub anime_id: i32,
+    pub score: i32,
+    pub notes: String,
+    pub rating: Rating,
+    /// When the user clicked "Save". The application saves `CONFIRM` seconds after it.
+    pub saving: Option<Instant>,
+}
+
+impl Finished {
+    fn save(&self, desktop: bool) -> Choice {
+        Choice::Save {
+            anime_id: self.anime_id,
+            score: self.score,
+            notes: self.notes.clone(),
+            desktop,
+        }
+    }
 }
 
 /// A large part in the centre of the splash.
@@ -70,6 +102,8 @@ pub struct View {
     /// When the splash came to the front. Until then, it is black.
     pub shown: Option<Instant>,
     pub reduce_motion: bool,
+    /// The form of "Finished", in place of the parts.
+    pub finished: Option<Finished>,
     /// The choice of the user. `App::logic` takes it.
     pub choice: Option<Choice>,
 }
@@ -97,22 +131,28 @@ pub fn show(ui: &mut Ui, view: &mut View) {
     }
     let count = view.tiles.len();
     let input = |key| ui.input(|i| i.key_pressed(key));
-    if input(Key::ArrowRight) {
+    // The form of "Finished" uses the arrow keys and Enter for its own inputs.
+    let form = view.finished.is_some();
+    if !form && input(Key::ArrowRight) {
         view.focus = (view.focus + 1).min(count);
     }
-    if input(Key::ArrowLeft) {
+    if !form && input(Key::ArrowLeft) {
         view.focus = view.focus.saturating_sub(1);
     }
-    if input(Key::ArrowDown) {
+    if !form && input(Key::ArrowDown) {
         view.focus = count;
     }
-    if input(Key::ArrowUp) && view.focus == count {
+    if !form && input(Key::ArrowUp) && view.focus == count {
         view.focus = count.saturating_sub(1);
     }
     let mut chosen = None;
     if input(Key::Escape) {
-        chosen = Some(Choice::Desktop);
-    } else if input(Key::Enter) {
+        // After "Save", Esc saves at once and closes the splash.
+        chosen = Some(match &view.finished {
+            Some(f) if f.saving.is_some() => f.save(true),
+            _ => Choice::Desktop,
+        });
+    } else if !form && input(Key::Enter) {
         chosen = Some(
             view.tiles
                 .get(view.focus)
@@ -151,6 +191,14 @@ pub fn show(ui: &mut Ui, view: &mut View) {
         FontId::proportional(32.0),
         Color32::WHITE.gamma_multiply(opacity),
     );
+
+    if let Some(finished) = &mut view.finished {
+        let (rise, opacity, _) = state(1);
+        let rect = Rect::from_center_size(screen.center() + vec2(0.0, rise), vec2(420.0, 260.0));
+        if let Some(choice) = finished_form(ui, finished, rect, opacity) {
+            chosen.get_or_insert(choice);
+        }
+    }
 
     for (index, tile) in view.tiles.iter().enumerate() {
         let (rise, opacity, reflection) = state(index + 1);
@@ -206,6 +254,41 @@ pub fn show(ui: &mut Ui, view: &mut View) {
         view.choice = Some(choice);
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
     }
+}
+
+// [impl->REQ-SPLASH-FINISHED]
+/// The score, the notes, "Save", and then a count of `CONFIRM` seconds with "Undo".
+fn finished_form(ui: &mut Ui, form: &mut Finished, rect: Rect, opacity: f32) -> Option<Choice> {
+    let layout = egui::Layout::top_down(egui::Align::Center);
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+    ui.set_visuals(egui::Visuals::dark());
+    ui.multiply_opacity(opacity);
+    ui.horizontal(|ui| {
+        let label = ui.label("Score").id;
+        dialogs::score(ui, &mut form.score, form.rating).labelled_by(label);
+    });
+    let notes = egui::TextEdit::multiline(&mut form.notes)
+        .hint_text("Notes")
+        .desired_rows(4)
+        .desired_width(rect.width());
+    ui.add(notes);
+    let Some(start) = form.saving else {
+        if ui.button("Save").clicked() {
+            form.saving = Some(Instant::now());
+        }
+        return None;
+    };
+    let left = CONFIRM - start.elapsed().as_secs_f32();
+    if left <= 0.0 {
+        form.saving = None;
+        return Some(form.save(false));
+    }
+    ui.label(format!("Saving in {} s", left.ceil()));
+    if ui.button("Undo").clicked() {
+        form.saving = None;
+    }
+    ui.ctx().request_repaint();
+    None
 }
 
 /// A poster, or a large label, with its reflection below it.
@@ -329,6 +412,18 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
             }
             view.tiles.push(unwatched);
         }
+        Mode::Finished if data.entries.contains_key(&id) => {
+            let title = data.anime.get(&id).map_or("", |a| data.title(a));
+            view.heading = format!("Finished: {title}");
+            let entry = &data.entries[&id];
+            view.finished = Some(Finished {
+                anime_id: id,
+                score: entry.score,
+                notes: entry.notes.clone(),
+                rating: data.rating,
+                saving: None,
+            });
+        }
         Mode::Finished | Mode::ReadyToWatch | Mode::None => {
             let title = data.anime.get(&id).map(|a| data.title(a));
             view.heading = match (mode, title) {
@@ -415,7 +510,8 @@ fn arm(player: usize) {
 fn bring_to_front() {
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+        GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
+        SetForegroundWindow, SetWindowPos,
     };
     let splash = splash_window();
     if splash.is_null() {
@@ -427,6 +523,9 @@ fn bring_to_front() {
         let theirs = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
         let attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, 1) != 0;
         SetForegroundWindow(splash);
+        // The splash covers the taskbar. The next `arm` puts it below the player again, and
+        // that removes the topmost state.
+        SetWindowPos(splash, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         if attached {
             AttachThreadInput(ours, theirs, 0);
         }
@@ -569,6 +668,24 @@ impl App {
                 self.splash.stage = Stage::Idle;
                 self.play(&item);
             }
+            Choice::Save {
+                anime_id,
+                score,
+                notes,
+                desktop,
+            } => {
+                if let Some(entry) = self.data.entries.get(&anime_id) {
+                    let mut entry = entry.clone();
+                    entry.score = score;
+                    entry.notes = notes;
+                    self.save_entry(entry);
+                }
+                if desktop {
+                    self.splash.stage = Stage::Idle;
+                } else {
+                    self.splash_choice(Choice::Unwatched);
+                }
+            }
             Choice::Unwatched => {
                 self.splash.mode = Mode::ReadyToWatch;
                 self.set_splash_view(Mode::ReadyToWatch);
@@ -690,7 +807,7 @@ mod tests {
             focus: 1,
             shown: Some(Instant::now()),
             reduce_motion: true,
-            choice: None,
+            ..Default::default()
         };
         let mut harness = egui_kittest::Harness::builder()
             .with_size(vec2(1280.0, 720.0))
@@ -781,6 +898,77 @@ mod tests {
             let image = harness.render().unwrap();
             image.save(out.join(format!("{name}.png"))).unwrap();
         }
+    }
+
+    // [unit->REQ-SPLASH-FINISHED]
+    #[test]
+    fn finished_saves_the_score_and_the_notes_after_5_seconds() {
+        let view = View {
+            heading: "Finished: Alpha".into(),
+            finished: Some(Finished {
+                anime_id: 1,
+                score: 70,
+                notes: String::new(),
+                rating: Rating::AniList100,
+                saving: None,
+            }),
+            shown: Some(Instant::now()),
+            reduce_motion: true,
+            ..Default::default()
+        };
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1280.0, 720.0))
+            .with_context_setup(|ctx| {
+                let fonts = egui_system_font_provider::SystemFontProvider::new();
+                ctx.add_font_provider(Arc::new(fonts));
+            })
+            .build_ui_state(|ui, view: &mut View| show(ui, view), view);
+        harness.run();
+        let saving = |h: &egui_kittest::Harness<View>| h.state().finished.as_ref().unwrap().saving;
+        // "Save" starts the count, and "Undo" stops it. Nothing is saved.
+        harness.get_by_label("Save").click();
+        // The count repaints all the time.
+        harness.run_steps(2);
+        assert!(saving(&harness).is_some());
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+        assert!(saving(&harness).is_none());
+        assert!(harness.state().choice.is_none());
+        // At the end of the count, the splash saves.
+        let form = harness.state_mut().finished.as_mut().unwrap();
+        form.notes = "Good".into();
+        form.saving = Instant::now().checked_sub(Duration::from_secs_f32(CONFIRM));
+        harness.step();
+        assert!(matches!(
+            harness.state_mut().choice.take(),
+            Some(Choice::Save { anime_id: 1, score: 70, ref notes, desktop: false }) if notes == "Good"
+        ));
+        // Esc during the count saves at once and closes the splash.
+        harness.state_mut().finished.as_mut().unwrap().saving = Some(Instant::now());
+        harness.key_press(Key::Escape);
+        harness.step();
+        assert!(matches!(
+            harness.state_mut().choice.take(),
+            Some(Choice::Save { desktop: true, .. })
+        ));
+
+        // The application saves the entry, and the splash changes to "Ready to watch".
+        let (_dir, _, mut harness) = editable(Page::List);
+        let app = harness.state_mut();
+        app.splash.stage = Stage::Shown;
+        app.splash.mode = Mode::Finished;
+        app.splash_choice(Choice::Save {
+            anime_id: 1,
+            score: 85,
+            notes: "Good".into(),
+            desktop: false,
+        });
+        let entry = &app.data.entries[&1];
+        assert_eq!((entry.score, entry.notes.as_str()), (85, "Good"));
+        assert_eq!(
+            (app.splash.stage, app.splash.mode),
+            (Stage::Shown, Mode::ReadyToWatch)
+        );
     }
 
     // [unit->REQ-SPLASH-UI]

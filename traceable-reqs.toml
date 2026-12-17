@@ -274,6 +274,11 @@ title = "The follow-up splash shows its parts in a cascade with reflections, tak
 required_stages = ["doc", "impl", "unit"]
 
 [[requirements]]
+id = "REQ-SPLASH-FINISHED"
+title = "In Finished, the follow-up splash takes a score and notes, and saves them 5 seconds after Save unless the user clicks Undo"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]

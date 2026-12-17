@@ -46,8 +46,11 @@ The rules use the episode that played, and the time from the start of the media 
   episode, and ➡ "All unwatched anime". A small part at the bottom right: 🖥 "Return to desktop".
 - **Ready to watch:** the posters of "Continue watching" from the Now Playing page, in the style of
   the splash, and "Return to desktop". "All unwatched anime" changes the splash to this mode in place.
-- **Finished:** a score input and a notes input, then a confirmation with a time of 5 seconds.
-  After it, the splash changes to "Ready to watch".
+- **Finished:** <!-- [doc->REQ-SPLASH-FINISHED] --> a score input, a notes input, and "Save".
+  "Save" starts a count of 5 seconds with an "Undo" button. At the end of the count, the
+  application saves the score and the notes, and the splash changes to "Ready to watch". "Undo"
+  stops the count, and nothing is saved. Esc during the count saves at once and closes the splash.
+  Reavo agreed to this design.
 - **A next episode that is out but not in the library:** this milestone keeps a place for it. M8
   (Nyaa and qBittorrent) fills the place with "Episode n is on Nyaa: Download".
 
@@ -69,8 +72,9 @@ The rules use the episode that played, and the time from the start of the media 
 
 1. **A second window or the main window.** Decided: a second egui viewport. Win32 calls put it
    behind the player and give it the focus. See ADR 0007.
-2. **The 5-second confirmation in "Finished".** Proposal: "Save" starts a 5-second count with an
-   "Undo" button. At the end of the count, the application saves the score and the notes. Ask Reavo.
+2. **The 5-second confirmation in "Finished".** Decided: "Save" starts a 5-second count with an
+   "Undo" button. At the end of the count, the application saves the score and the notes. Reavo
+   agreed.
 3. **Full screen.** A player window is full screen when its rectangle is the rectangle of its
    monitor.
 
@@ -84,10 +88,13 @@ The rules use the episode that played, and the time from the start of the media 
   the window while the splash is armed.
 - [x] T4 The splash UI: the modes, the icons, keyboard and mouse input, the cascade, the
   reflection, and "Reduce motion".
-- [ ] T5 "Finished": score, notes, and the 5-second confirmation.
-- [ ] T6 Requirements, documentation, ADR 0007, and a visual check with kittest. Done: the "doc"
-  stages, and the test `splash_screenshots` (run it by hand). Not done: the live check with real
-  mpv. Do it when Reavo does not watch: it must not touch a player window that was open before.
+- [x] T5 "Finished": score, notes, and the 5-second confirmation.
+- [x] T6 Requirements, documentation, ADR 0007, and a visual check with kittest. The test
+  `splash_screenshots` draws the splash with the real data (run it by hand). The live check with
+  real mpv on 2026-12-17 passed: the splash was the next window below the full-screen player, it
+  hid when the player left full screen, and it came back. After 3 minutes of play, the player
+  closed. The splash came to the front with the focus and showed "Up next". Esc hid it. The check
+  found one fault: the taskbar was above the splash. The splash is now topmost while it is in front. A live check of this fix is still to do.
 
 ## Not in scope
 
