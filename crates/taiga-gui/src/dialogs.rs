@@ -13,6 +13,11 @@ pub enum Dialog {
     Info(i32),
     /// The token that the user pastes.
     Login(String),
+    /// The format (Markdown or XML) and the folder.
+    Export {
+        markdown: bool,
+        folder: String,
+    },
 }
 
 /// The values in the edit dialog.
@@ -230,10 +235,13 @@ impl App {
             Dialog::Changes => self.changes_dialog(ui),
             Dialog::Info(id) => self.info_dialog(ui, *id),
             Dialog::Login(token) => self.login_dialog(ui, token),
+            Dialog::Export { markdown, folder } => self.export_dialog(ui, *markdown, folder),
         });
         // A click outside must not discard the values that the user typed.
         let closed = match dialog {
-            Dialog::Edit(_) | Dialog::Login(_) => ctx.input(|i| i.key_pressed(Key::Escape)),
+            Dialog::Edit(_) | Dialog::Login(_) | Dialog::Export { .. } => {
+                ctx.input(|i| i.key_pressed(Key::Escape))
+            }
             _ => response.should_close(),
         };
         if !response.inner && !closed {
@@ -450,6 +458,46 @@ impl App {
             done |= ui.button("Cancel").clicked();
         });
         done
+    }
+
+    // [impl->REQ-LIST-EXPORT]
+    /// Upstream asks for a folder and writes `animelist_<time>.<extension>` in it.
+    fn export_dialog(&mut self, ui: &mut Ui, markdown: bool, folder: &mut String) -> bool {
+        let extension = if markdown { "md" } else { "xml" };
+        ui.set_width(460.0);
+        ui.heading(format!(
+            "Export the list as {}",
+            if markdown { "Markdown" } else { "XML" }
+        ));
+        ui.add_space(8.0);
+        let label = ui.label("Folder").id;
+        let field = TextEdit::singleline(folder).desired_width(f32::INFINITY);
+        ui.add(field).labelled_by(label);
+        let valid = std::path::Path::new(folder.trim()).is_dir();
+        if !valid {
+            ui.colored_label(ui.visuals().warn_fg_color, "This folder does not exist.");
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(valid, egui::Button::new("Export")).clicked() {
+                let now = chrono::Utc::now();
+                let name = format!("animelist_{}.{extension}", now.timestamp());
+                let path = std::path::Path::new(folder.trim()).join(name);
+                let text = if markdown {
+                    taiga_core::export::markdown(&self.data)
+                } else {
+                    let time = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                    taiga_core::export::xml(&self.data, &time)
+                };
+                self.message = match std::fs::write(&path, text) {
+                    Ok(()) => format!("Exported list to {}.", path.display()),
+                    Err(error) => format!("Could not export list to {}: {error}", path.display()),
+                };
+                return true;
+            }
+            ui.button("Cancel").clicked()
+        })
+        .inner
     }
 
     fn remove_dialog(&mut self, ui: &mut Ui, id: i32) -> bool {

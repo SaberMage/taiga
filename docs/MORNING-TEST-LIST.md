@@ -62,3 +62,11 @@ The History page shows in the sidebar under "Now Playing".
    "Tags" must show. Compare the tags with the page of the anime on AniList. Spoiler tags must not
    show.
 2. Click "Edit…". The edit dialog of the anime must open.
+
+## M13: List export
+
+1. On the anime list, click "Export" and then "Markdown…". Click "Export" in the dialog. The status
+   bar must show the path of a new file in your folder `Documents`. Open the file. Each status must
+   have a section with the titles in alphabetical order.
+2. Do the same with "XML…". Open the file. It must have one `<anime>` element for each anime in
+   the list.

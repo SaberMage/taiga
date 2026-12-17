@@ -342,3 +342,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-INFO-DETAILS"
 title = "The Information window shows the duration and the tags of upstream MediaDialog, and opens the entry editor"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-EXPORT"
+title = "The list exports as Markdown or as MyAnimeList XML to a file in a folder that the user selects"
+required_stages = ["doc", "impl", "unit"]

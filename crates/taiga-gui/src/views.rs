@@ -710,6 +710,33 @@ pub mod tests {
         assert!(harness.state().dialog.is_none());
     }
 
+    // [unit->REQ-LIST-EXPORT]
+    #[test]
+    fn export_writes_the_list_to_the_folder() {
+        let (dir, _, mut harness) = harness(Page::List);
+        let folder = dir.path().join("export");
+        std::fs::create_dir(&folder).unwrap();
+        harness.get_by_label("Export").click();
+        harness.run();
+        harness.get_by_label("Markdown…").click();
+        harness.run();
+        let Some(dialogs::Dialog::Export { folder: text, .. }) = &mut harness.state_mut().dialog
+        else {
+            panic!("no export dialog");
+        };
+        *text = folder.display().to_string();
+        harness.run();
+        // The second "Export" is the button of the dialog.
+        harness.get_all_by_label("Export").last().unwrap().click();
+        harness.run();
+        let files: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+        let path = files[0].as_ref().unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "# Watching\n\n- Alpha (2/12)\n- Beta (0/12)\n");
+        assert!(harness.state().message.starts_with("Exported list to"));
+        assert!(harness.state().dialog.is_none());
+    }
+
     // [unit->REQ-INFO-DETAILS]
     #[test]
     fn information_shows_the_details_and_opens_the_editor() {

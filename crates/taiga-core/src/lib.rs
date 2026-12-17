@@ -4,6 +4,7 @@
 pub mod anilist;
 pub mod changes;
 pub mod date;
+pub mod export;
 pub mod feed;
 pub mod folders;
 pub mod format;

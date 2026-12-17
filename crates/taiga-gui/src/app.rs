@@ -378,6 +378,19 @@ impl App {
                     .hint_text("Search titles")
                     .desired_width(220.0);
                 ui.add(search);
+                ui.menu_button("Export", |ui| {
+                    for (markdown, name) in [(true, "Markdown…"), (false, "XML…")] {
+                        if ui.button(name).clicked() {
+                            let folder = std::env::var_os("USERPROFILE")
+                                .or_else(|| std::env::var_os("HOME"))
+                                .map(|home| std::path::Path::new(&home).join("Documents"))
+                                .filter(|path| path.is_dir())
+                                .map(|path| path.display().to_string())
+                                .unwrap_or_default();
+                            self.dialog = Some(Dialog::Export { markdown, folder });
+                        }
+                    }
+                });
             }
             ui.separator();
             if ui.button("Play next episode").clicked() {
