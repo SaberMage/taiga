@@ -1,5 +1,6 @@
 //! The torrent feeds of Nyaa and TokyoTosho: the reader. See `docs/plans/M8-TORRENTS-PLAN.md`.
 
+pub mod download;
 pub mod filter;
 
 use std::time::Duration;

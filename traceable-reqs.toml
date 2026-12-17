@@ -297,3 +297,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-FEED-ARCHIVE"
 title = "An item in the archive of the downloaded torrents is not new; the application reads the v1 archive and keeps its own archive"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-TORRENT-DOWNLOAD"
+title = "Download saves the .torrent file in the state folder and starts qBittorrent with the file and the folder of the anime, as v1 mode 2"
+required_stages = ["doc", "impl", "unit"]

@@ -23,7 +23,7 @@ Reavo's v1 settings (`settings.xml`, `rss/torrent`):
 
 ## Scope
 
-<!-- [doc->REQ-FEED-READ] [doc->REQ-FEED-FILTER] [doc->REQ-FEED-ARCHIVE] -->
+<!-- [doc->REQ-FEED-READ] [doc->REQ-FEED-FILTER] [doc->REQ-FEED-ARCHIVE] [doc->REQ-TORRENT-DOWNLOAD] -->
 
 - **Feeds (`taiga-core`):** read an RSS feed of Nyaa and of TokyoTosho. Each item has a title, a
   link, a size, a date, and (Nyaa) the seeders, the leechers, and the info hash. The application
@@ -63,7 +63,7 @@ Reavo's v1 settings (`settings.xml`, `rss/torrent`):
 
 - [x] T1 `taiga-core::feed`: RSS reader for Nyaa and TokyoTosho, with fixtures in `tests/data/`.
 - [x] T2 `taiga-core::feed`: the v1 filters (reader and evaluation), and the archive.
-- [ ] T3 `taiga-core::feed`: the download plan (the folder and the qBittorrent command line) as a
+- [x] T3 `taiga-core::feed`: the download plan (the folder and the qBittorrent command line) as a
   pure function. A `Launcher` that the GUI can replace in tests.
 - [ ] T4 The Torrents page, "Search Nyaa" in the anime menu, and the download.
 - [ ] T5 The splash part "Episode n is on Nyaa: Download".
