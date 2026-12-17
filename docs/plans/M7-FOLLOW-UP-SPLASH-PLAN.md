@@ -8,6 +8,7 @@ starts the next episode with one key. Taiga v1 does not have this feature. Reavo
 
 ## Scope
 
+<!-- [doc->REQ-SPLASH-STAGE] -->
 ### When the splash opens and closes
 
 ```
@@ -28,6 +29,7 @@ idle ──media plays──▶ playing ──player is full screen──▶ arm
 - The application examines the player window more frequently while the splash is armed. Thus the
   user does not see a black screen for a long time.
 
+<!-- [doc->REQ-SPLASH-MODE] -->
 ### What the splash shows
 
 The rules use the episode that played, and the time from the start of the media to its end.
@@ -49,6 +51,7 @@ The rules use the episode that played, and the time from the start of the media 
 - **A next episode that is out but not in the library:** this milestone keeps a place for it. M8
   (Nyaa and qBittorrent) fills the place with "Episode n is on Nyaa: Download".
 
+<!-- [doc->REQ-SPLASH-UI] -->
 ### Input and motion
 
 - The poster of the next episode has the focus first. Enter starts the selected part. The arrow
@@ -59,6 +62,8 @@ The rules use the episode that played, and the time from the start of the media 
   other. The full cascade takes less than about 1 second.
 - Input works during the cascade.
 - A setting "Reduce motion" shows the parts without the motion.
+- The posters use 45% of the height of the screen and 90% of its width at most. A long title
+  stops at the width of its poster with "…".
 
 ## Open design questions
 
@@ -80,7 +85,9 @@ The rules use the episode that played, and the time from the start of the media 
 - [x] T4 The splash UI: the modes, the icons, keyboard and mouse input, the cascade, the
   reflection, and "Reduce motion".
 - [ ] T5 "Finished": score, notes, and the 5-second confirmation.
-- [ ] T6 Requirements, documentation, ADR 0007, and a visual check with kittest.
+- [ ] T6 Requirements, documentation, ADR 0007, and a visual check with kittest. Done: the "doc"
+  stages, and the test `splash_screenshots` (run it by hand). Not done: the live check with real
+  mpv. Do it when Reavo does not watch: it must not touch a player window that was open before.
 
 ## Not in scope
 

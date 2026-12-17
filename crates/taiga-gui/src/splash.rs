@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use taiga_core::folders::{self, Item};
 use taiga_core::playing::Playing;
@@ -119,11 +120,13 @@ pub fn show(ui: &mut Ui, view: &mut View) {
         );
     }
 
-    // The posters fill 45% of the height of the screen.
+    // The posters fill 45% of the height of the screen, and at most 90% of its width.
     let height = (screen.height() * 0.45).max(120.0);
     let size = vec2(height * views::POSTER_WIDTH / views::CARD_HEIGHT, height);
+    let widths = count as f32 + count.saturating_sub(1) as f32 * 0.25;
+    let size = size * (screen.width() * 0.9 / (widths * size.x)).min(1.0);
     let gap = size.x * 0.25;
-    let width = count as f32 * size.x + count.saturating_sub(1) as f32 * gap;
+    let width = widths * size.x;
     let top = screen.center().y - size.y * 0.5;
     let left = screen.center().x - width * 0.5;
     let reduce = view.reduce_motion;
@@ -225,14 +228,16 @@ fn paint_tile(ui: &Ui, tile: &Tile, rect: Rect, opacity: f32, reflection: f32) {
         return;
     };
     painter.image(texture, rect, uv, Color32::WHITE.gamma_multiply(opacity));
-    let font = FontId::proportional(20.0);
-    painter.text(
-        rect.center_bottom() + vec2(0.0, 12.0),
-        Align2::CENTER_TOP,
-        &tile.label,
-        font,
-        Color32::WHITE.gamma_multiply(opacity),
+    // A long title ends with "…" at the width of the poster.
+    let color = Color32::WHITE.gamma_multiply(opacity);
+    let mut job = LayoutJob::single_section(
+        tile.label.clone(),
+        TextFormat::simple(FontId::proportional(20.0), color),
     );
+    job.wrap = TextWrapping::truncate_at_width(rect.width());
+    let galley = painter.layout_job(job);
+    let at = rect.center_bottom() + vec2(-galley.size().x * 0.5, 12.0);
+    painter.galley(at, galley, color);
     if reflection <= 0.0 {
         return;
     }
@@ -733,6 +738,49 @@ mod tests {
             harness.state_mut().choice.take(),
             Some(Choice::Desktop)
         ));
+    }
+
+    /// Draws the splash with the real data into the folder `TAIGA_SHOTS`, at the end of the
+    /// cascade. Run it by hand: `cargo test -p taiga-gui splash_screenshots -- --ignored`
+    #[test]
+    #[ignore = "needs the data of an installed Taiga v1"]
+    fn splash_screenshots() {
+        let out = std::path::PathBuf::from(std::env::var_os("TAIGA_SHOTS").expect("TAIGA_SHOTS"));
+        let data = taiga_core::v1::load(&taiga_core::v1::default_dir().unwrap()).unwrap();
+        let recognizer = taiga_core::recognition::Recognizer::new(&data);
+        let root = folders::scan(&data.library_folders[0], &recognizer).unwrap();
+        let mut app = App::new(Ok(data), Box::new(|_| Ok(())));
+        app.roots = vec![root];
+        let ready = view(&app, Mode::ReadyToWatch, None);
+        let mut up_next = ready.clone();
+        up_next.heading = "Up next".into();
+        up_next.focus = 1;
+        up_next.tiles = vec![
+            tile("⏪ Replay episode 2", Choice::Desktop),
+            Tile {
+                label: "Episode 3".into(),
+                ..ready.tiles[0].clone()
+            },
+            tile("➡ All unwatched anime", Choice::Unwatched),
+        ];
+        for (name, mut view) in [("splash-ready", ready), ("splash-up-next", up_next)] {
+            view.shown = Instant::now().checked_sub(Duration::from_secs(3));
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(vec2(1600.0, 900.0))
+                .wgpu()
+                .with_context_setup(|ctx| {
+                    let fonts = egui_system_font_provider::SystemFontProvider::new();
+                    ctx.add_font_provider(Arc::new(fonts));
+                    egui_extras::install_image_loaders(ctx);
+                })
+                .build_ui_state(|ui, view: &mut View| show(ui, view), view);
+            for _ in 0..40 {
+                harness.step();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let image = harness.render().unwrap();
+            image.save(out.join(format!("{name}.png"))).unwrap();
+        }
     }
 
     // [unit->REQ-SPLASH-UI]
