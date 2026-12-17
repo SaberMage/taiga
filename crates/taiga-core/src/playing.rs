@@ -33,6 +33,8 @@ pub struct Window {
 pub struct Media {
     pub player: String,
     pub title: String,
+    /// The handle of the player window.
+    pub window: usize,
 }
 
 // [impl->REQ-PLAYER-DATA]
@@ -140,6 +142,7 @@ pub fn media(players: &[Player], windows: &[Window]) -> Vec<Media> {
                 Some(Media {
                     player: player.name.clone(),
                     title,
+                    window: window.handle,
                 })
             })
         })
@@ -330,7 +333,10 @@ mod tests {
             &[
                 window("Notepad", "notepad", "file.txt - Notepad"),
                 window("mpv", "mpv", "No file - mpv"),
-                window("mpv", "mpv", "[Group] Alpha - 03 [1080p].mkv - mpv"),
+                Window {
+                    handle: 5,
+                    ..window("mpv", "mpv", "[Group] Alpha - 03 [1080p].mkv - mpv")
+                },
                 // The regular expression of the executable, and the case of the name.
                 window("MediaPlayerClassicW", "MPC-HC64_nvo", "Beta - 01.mkv"),
                 window("MediaPlayerClassicW", "mpc-hc64", "MPC-HC"),
@@ -353,6 +359,8 @@ mod tests {
             ]
         );
         assert_eq!(found[0].player, "mpv");
+        // The media carries its player window, for the splash.
+        assert_eq!(found[0].window, 5);
     }
 
     fn data(watched: i32, status: ListStatus) -> Data {
@@ -378,6 +386,7 @@ mod tests {
         Media {
             player: "mpv".into(),
             title: title.into(),
+            window: 0,
         }
     }
 

@@ -351,6 +351,7 @@ mod tests {
         let alpha = Media {
             player: "mpv".into(),
             title: "[Group] Alpha - 03 [1080p].mkv".into(),
+            window: 0,
         };
         harness
             .state_mut()
@@ -378,6 +379,7 @@ mod tests {
         let unknown = Media {
             player: "mpv".into(),
             title: "Unknown Show - 05.mkv".into(),
+            window: 0,
         };
         harness.state_mut().page = Page::List;
         harness.state_mut().media_changed(&[unknown], now);

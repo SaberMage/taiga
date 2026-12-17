@@ -12,7 +12,22 @@ fn window_center(ctx: &egui::Context) -> Option<(i32, i32)> {
 }
 
 /// A rectangle of the desktop: left, top, right, bottom.
-type Bounds = [i32; 4];
+pub type Bounds = [i32; 4];
+
+#[cfg(windows)]
+pub fn bounds(rect: windows_sys::Win32::Foundation::RECT) -> Bounds {
+    [rect.left, rect.top, rect.right, rect.bottom]
+}
+
+/// The rectangle of a monitor.
+#[cfg(windows)]
+pub fn monitor(handle: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<Bounds> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+    // SAFETY: the structure is plain data with its size set. A bad handle makes the call fail.
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    (unsafe { GetMonitorInfoW(handle, &mut info) } != 0).then(|| bounds(info.rcMonitor))
+}
 
 /// The new position of a window that moves from the monitor `from` to the monitor `to`. The
 /// window keeps its position relative to the monitor, and stays fully on the monitor if it can.
@@ -87,22 +102,11 @@ fn move_new_player(players: &[taiga_core::playing::Player], before: &[usize], po
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-        MonitorFromWindow,
+        MONITOR_DEFAULTTONEAREST, MonitorFromPoint, MonitorFromWindow,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     };
-
-    fn bounds(rect: RECT) -> Bounds {
-        [rect.left, rect.top, rect.right, rect.bottom]
-    }
-    // SAFETY: the structure is plain data with its size set.
-    unsafe fn monitor(handle: HMONITOR) -> Option<Bounds> {
-        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        (unsafe { GetMonitorInfoW(handle, &mut info) } != 0).then(|| bounds(info.rcMonitor))
-    }
 
     let deadline = Instant::now() + Duration::from_secs(15);
     let window = loop {

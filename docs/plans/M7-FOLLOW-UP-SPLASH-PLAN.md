@@ -75,7 +75,7 @@ The rules use the episode that played, and the time from the start of the media 
   the focus. It must work while the main window is hidden in the tray. Check it with Reavo's mpv.
 - [x] T2 `taiga-core`: the splash state machine and the choice of the mode, as pure functions with
   unit tests.
-- [ ] T3 The player window: `Media` carries the window handle. Full-screen check. A fast check of
+- [x] T3 The player window: `Media` carries the window handle. Full-screen check. A fast check of
   the window while the splash is armed.
 - [ ] T4 The splash UI: the modes, the icons, keyboard and mouse input, the cascade, the
   reflection, and "Reduce motion".

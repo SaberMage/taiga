@@ -5,6 +5,7 @@ mod dialogs;
 mod launch;
 mod now_playing;
 mod search;
+mod splash;
 mod sync;
 mod tray;
 mod views;

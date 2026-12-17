@@ -34,9 +34,10 @@ pub fn advance(stage: Stage, player: Option<bool>) -> Stage {
 }
 
 /// What the splash shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     /// No splash.
+    #[default]
     None,
     /// The episode is watched, and the next episode is in the library. The number is the episode
     /// that played, for "Replay".

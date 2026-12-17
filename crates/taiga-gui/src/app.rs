@@ -82,6 +82,7 @@ pub struct App {
     pub playing: Option<Playing>,
     pub media: Option<Receiver<Vec<Media>>>,
     pub recognizer: Option<Recognizer>,
+    pub splash: crate::splash::Splash,
     pub tray: Option<Tray>,
     /// The user selected "Exit". The close button then does not hide the window.
     pub quitting: bool,
@@ -137,6 +138,7 @@ impl App {
             playing: None,
             media: None,
             recognizer: None,
+            splash: Default::default(),
             tray: None,
             quitting: false,
         }
@@ -421,7 +423,9 @@ impl eframe::App for App {
         if std::mem::take(&mut self.scan_wanted) {
             self.start_scan(ctx);
         }
-        self.track(ctx, chrono::Utc::now().timestamp());
+        let now = chrono::Utc::now().timestamp();
+        self.track(ctx, now);
+        self.follow_splash(ctx, now);
         self.tray_logic(ctx);
     }
 
