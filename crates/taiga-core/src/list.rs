@@ -26,7 +26,7 @@ pub fn airing_status(anime: &Anime, today: FuzzyDate) -> AiringStatus {
 }
 
 /// The episode count, or a typical count for the number of known episodes. 0 is "no estimate".
-fn estimate_episode_count(anime: &Anime, last_known: i32) -> i32 {
+pub(crate) fn estimate_episode_count(anime: &Anime, last_known: i32) -> i32 {
     match last_known {
         _ if anime.episode_count > 0 => anime.episode_count,
         ..12 => 12,

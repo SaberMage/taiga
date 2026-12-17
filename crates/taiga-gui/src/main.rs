@@ -7,6 +7,7 @@ mod launch;
 mod now_playing;
 mod search;
 mod splash;
+mod stats;
 mod sync;
 mod torrents;
 mod tray;

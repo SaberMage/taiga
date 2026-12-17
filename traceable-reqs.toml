@@ -327,3 +327,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-HISTORY-PAGE"
 title = "The History page shows the queue and the watched episodes, the newest first, and the user can remove an item that the application recorded"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-STATS"
+title = "The Statistics page shows the anime count, the episodes, the time spent watching, the time to complete, the mean score, the deviation, and the score distribution as v1 calculates them"
+required_stages = ["doc", "impl", "unit"]

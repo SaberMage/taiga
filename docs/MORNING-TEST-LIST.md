@@ -43,3 +43,9 @@ The History page shows in the sidebar under "Now Playing".
    synchronization). Click "Remove" to remove the item.
 3. If the list has changes that AniList does not have yet, the "Queue" part must show them above
    the table.
+
+## M10: Statistics
+
+1. Open the Statistics page in the sidebar. Compare the values with the Statistics dialog of
+   Taiga v1. The anime count, the episodes, and the mean score must be the
+   same, if the list did not change after the last use of Taiga v1.

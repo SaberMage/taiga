@@ -13,6 +13,7 @@ pub mod playing;
 pub mod recognition;
 pub mod splash;
 pub mod state;
+pub mod stats;
 pub mod v1;
 
 pub use date::FuzzyDate;
