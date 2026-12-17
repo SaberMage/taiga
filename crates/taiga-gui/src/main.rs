@@ -84,6 +84,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            add_bold_font(&cc.egui_ctx);
             let open = |path: &std::path::Path| open::that_detached(path);
             let mut app = App::new(data, Box::new(open));
             match app.data.service {
@@ -113,6 +114,30 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Adds the bold font of the system as the family `now_playing::BOLD`, if the system has one.
+fn add_bold_font(ctx: &egui::Context) {
+    const FILES: [&str; 3] = [
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    ];
+    let Some(bytes) = FILES.iter().find_map(|f| std::fs::read(f).ok()) else {
+        return;
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        now_playing::BOLD.into(),
+        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+    );
+    // The fonts of the normal text give the characters that the bold font does not have.
+    let mut family = vec![now_playing::BOLD.to_owned()];
+    family.extend(fonts.families[&egui::FontFamily::Proportional].clone());
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(now_playing::BOLD.into()), family);
+    ctx.set_fonts(fonts);
 }
 
 #[cfg(test)]

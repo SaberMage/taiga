@@ -246,7 +246,8 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
                 let (title, number) = (app.data.title(anime), entry.watched_episodes + 1);
                 let (rect, tile) = ui.allocate_exact_size(size, Sense::click());
                 views::paint_poster(app, ui, anime, rect);
-                caption(ui, rect, title, number);
+                let episode = (anime.episode_count != 1).then_some(number);
+                caption(ui, rect, title, episode);
                 let text = format!("{title} #{number}");
                 tile.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &text));
                 if let Some(new) = dialogs::menu(app, &tile, id) {
@@ -268,29 +269,44 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The family of the bold font. `main` adds it when the system has a bold font.
+pub const BOLD: &str = "bold";
+
 /// The title and the episode number in a row at the bottom of the poster. The row has a black
-/// background that is darker on the right side. The tops of the letters of the title and of the
-/// number are on one line.
-fn caption(ui: &Ui, poster: Rect, title: &str, number: i32) {
+/// background that is darker on the right side. The row is at most 40% of the poster. The tops of
+/// the letters of the title and of the number are on one line when the title is short. The number
+/// is at the bottom of the row. An anime with one episode has no number.
+fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
     const PADDING: f32 = 8.0;
     let painter = ui.painter_at(poster);
-    let number = painter.layout_no_wrap(
-        number.to_string(),
-        FontId::proportional(36.0),
-        Color32::WHITE,
-    );
-    let width = poster.width() - number.size().x - 3.0 * PADDING;
-    let font = FontId::proportional(15.0);
-    let title = painter.layout(title.to_owned(), font, Color32::WHITE, width.max(20.0));
+    let number = number
+        .map(|n| painter.layout_no_wrap(n.to_string(), FontId::proportional(36.0), Color32::WHITE));
+    let number_width = number.as_ref().map_or(0.0, |n| n.size().x + PADDING);
+    let width = (poster.width() - number_width - 2.0 * PADDING).max(20.0);
+    let bold = egui::FontFamily::Name(BOLD.into());
+    let family = match ui.fonts(|f| f.families().contains(&bold)) {
+        true => bold,
+        false => egui::FontFamily::Proportional,
+    };
+    let font = FontId::new(15.0, family);
+    let line = ui.fonts_mut(|f| f.row_height(&font));
+    let probe = painter.layout_no_wrap("A".into(), font.clone(), Color32::WHITE);
     // The title moves down by the difference between the tops of the first letters.
-    let title_y = (ink_top(&number) - ink_top(&title)).max(0.0);
-    let height = number.size().y.max(title_y + title.size().y) + 2.0 * PADDING;
+    let title_y = number
+        .as_ref()
+        .map_or(0.0, |n| (ink_top(n) - ink_top(&probe)).max(0.0));
+    let room = poster.height() * 0.4 - 2.0 * PADDING - title_y;
+    let mut job = egui::text::LayoutJob::simple(title.to_owned(), font, Color32::WHITE, width);
+    job.wrap.max_rows = ((room / line).floor() as usize).max(1);
+    let title = painter.layout_job(job);
+    let number_height = number.as_ref().map_or(0.0, |n| n.size().y);
+    let height = number_height.max(title_y + title.size().y) + 2.0 * PADDING;
     let row = Rect::from_min_max(pos2(poster.left(), poster.bottom() - height), poster.max);
 
     let mut background = egui::Mesh::default();
     let (left, right) = (
-        Color32::from_black_alpha(51),
-        Color32::from_black_alpha(128),
+        Color32::from_black_alpha(77),
+        Color32::from_black_alpha(166),
     );
     background.colored_vertex(row.left_top(), left);
     background.colored_vertex(row.right_top(), right);
@@ -301,13 +317,15 @@ fn caption(ui: &Ui, poster: Rect, title: &str, number: i32) {
     painter.add(background);
 
     let top = row.top() + PADDING;
-    let number_x = row.right() - PADDING - number.size().x;
     painter.galley(
         pos2(row.left() + PADDING, top + title_y),
         title,
         Color32::WHITE,
     );
-    painter.galley(pos2(number_x, top), number, Color32::WHITE);
+    if let Some(number) = number {
+        let corner = row.right_bottom() - vec2(PADDING, PADDING) - number.size();
+        painter.galley(corner, number, Color32::WHITE);
+    }
 }
 
 /// The distance from the top of the text to the top of its first visible letter.
