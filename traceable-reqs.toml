@@ -227,3 +227,28 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-MENU-NYAA"
 title = "The menu of an anime opens the nyaa.si search for its title in the web browser"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-PLAYER-DATA"
+title = "The application reads the players data of Anisthesia and gets the media title from a window title"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-PLAYER-DETECT"
+title = "The application finds the windows of the media players that run"
+required_stages = ["doc", "impl"]
+
+[[requirements]]
+id = "REQ-NOW-PLAYING-TRACK"
+title = "The application recognizes the media that plays and sets the episode as watched after the update delay"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-NOW-PLAYING-VIEW"
+title = "The Now Playing page shows the media that plays, or the next episodes to watch"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-TRAY"
+title = "The application has an icon in the system tray, and the close button can hide the window"
+required_stages = ["doc", "impl"]

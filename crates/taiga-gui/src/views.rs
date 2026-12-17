@@ -112,9 +112,19 @@ fn progress_bar(app: &App, ui: &mut Ui, rect: Rect, id: i32) -> Option<Action> {
     action
 }
 
-// [impl->REQ-LIST-AIRING-MARKER]
-/// A colored dot for the airing status. Source: upstream v1 `StatusToIcon`.
-fn airing_marker(ui: &mut Ui, status: AiringStatus, id: i32) {
+// [impl->REQ-LIST-AIRING-MARKER] [impl->REQ-NOW-PLAYING-VIEW]
+/// A colored dot for the airing status. Source: upstream v1 `StatusToIcon`. The anime that plays
+/// has a play marker, as in v1 `OnAnimeWatchingStart`.
+fn airing_marker(ui: &mut Ui, status: AiringStatus, id: i32, playing: bool) {
+    if playing {
+        let rect = ui.max_rect();
+        let hover = ui.interact(rect, egui::Id::unique(("airing", id)), Sense::hover());
+        hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Now playing"));
+        let text = egui::RichText::new("▶").color(Color32::from_rgb(96, 198, 83));
+        ui.label(text);
+        hover.on_hover_text("Now playing");
+        return;
+    }
     let color = match status {
         AiringStatus::Airing => Color32::from_rgb(96, 198, 83),
         AiringStatus::Finished => Color32::from_rgb(80, 140, 230),
@@ -183,7 +193,9 @@ pub fn list(app: &mut App, ui: &mut Ui) {
                 let id = app.rows[row.index()];
                 let (anime, entry) = (&data.anime[&id], &data.entries[&id]);
                 row.set_selected(app.selected_anime == Some(id));
-                row.col(|ui| airing_marker(ui, list::airing_status(anime, app.today), id));
+                let playing = app.playing.as_ref().is_some_and(|p| p.found.anime_id == id);
+                let status = list::airing_status(anime, app.today);
+                row.col(|ui| airing_marker(ui, status, id, playing));
                 row.col(|ui| cell(ui, data.title(anime)));
                 row.col(|ui| {
                     let rect = ui.max_rect().shrink(3.0);
@@ -567,7 +579,7 @@ pub mod tests {
     }
 
     /// The harness with a state file in the temporary folder and no connection.
-    fn editable(page: Page) -> (tempfile::TempDir, Opened, Harness<'static, App>) {
+    pub fn editable(page: Page) -> (tempfile::TempDir, Opened, Harness<'static, App>) {
         let (dir, opened, mut harness) = harness(page);
         let file = dir.path().join("state.json");
         let connect = Box::new(|| Err("No connection".to_owned()));

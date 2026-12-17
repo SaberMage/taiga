@@ -44,6 +44,17 @@ and the episode of each video file. Distinct from the **list view**, which shows
 one **list status**. Each status view shows the **list view** or the **card view**, and it remembers
 its choice and its sort.
 
+**Media player** — a program that plays video files. The application finds a media player from
+its window, with the players data of Anisthesia.
+
+**Now Playing** — the page that shows the **media** in a **media player**, and the time to the
+**list update** of its episode. Without media, it shows the next episodes to watch.
+
+**Media** — the title that a **media player** shows. **Recognition** finds its anime and episode.
+
+**List update** — the change that sets the episode of the **media** as watched, after the update
+delay.
+
 **Recognition** — the procedure that finds the anime and the episode of a video file from its path.
 
 **Change** — an edit or a removal of one **list entry** that the **service** does not have yet. It

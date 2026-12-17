@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 anitomy-ng = "1.0.10"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+regex = "1.13.2"
 roxmltree = "0.21.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -17,3 +18,6 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzi
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }

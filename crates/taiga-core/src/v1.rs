@@ -7,8 +7,8 @@ use std::str::FromStr;
 use roxmltree::{Document, Node};
 
 use crate::{
-    AiringStatus, Anime, AnimeType, Data, FuzzyDate, ListEntry, ListStatus, Rating, Service,
-    TitleLanguage,
+    AiringStatus, Anime, AnimeType, Behavior, Data, FuzzyDate, ListEntry, ListStatus, Rating,
+    Service, TitleLanguage,
 };
 
 /// The data folder: `TAIGA_DATA`, or the folder of the installed Taiga v1.
@@ -59,6 +59,16 @@ pub fn load(dir: &Path) -> Result<Data, String> {
         "english" => TitleLanguage::English,
         "native" => TitleLanguage::Native,
         _ => TitleLanguage::Romaji,
+    };
+    let update = find(&["account", "update"]);
+    let general = find(&["program", "general"]);
+    let defaults = Behavior::default();
+    data.behavior = Behavior {
+        update_delay: attribute(update, "delay")
+            .parse()
+            .unwrap_or(defaults.update_delay),
+        go_to_now_playing: attribute(update, "gotonowplaying") != "false",
+        close_to_tray: attribute(general, "close") == "true",
     };
     data.poster_dir = dir.join("db").join("image");
     data.library_folders = find(&["anime", "folders"])
@@ -280,7 +290,7 @@ mod tests {
         files
     }
 
-    // [unit->REQ-DATA-V1] [unit->REQ-HAZARD-V1-XML]
+    // [unit->REQ-DATA-V1] [unit->REQ-HAZARD-V1-XML] [unit->REQ-NOW-PLAYING-TRACK]
     #[test]
     fn loads_the_upstream_fixture() {
         // The fixture has the `<meta>` elements and the reference `&#03;`.
@@ -288,6 +298,12 @@ mod tests {
         assert_eq!(data.service, Service::MyAnimeList);
         assert_eq!(data.rating, Rating::MyAnimeList);
         assert_eq!(data.title_language, TitleLanguage::English);
+        // The fixture sets the delay, and has no `gotonowplaying` and no `close`.
+        let behavior = Behavior {
+            update_delay: 90,
+            ..Default::default()
+        };
+        assert_eq!(data.behavior, behavior);
         assert_eq!(
             data.library_folders,
             [PathBuf::from(r"D:\Anime"), PathBuf::from(r"E:\Anime")]

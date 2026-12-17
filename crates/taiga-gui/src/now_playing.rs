@@ -1,0 +1,301 @@
+//! The detection of media players, the list update, the "Now Playing" page, and the tray.
+//! Source: upstream v1 `track/media.cpp`, `taiga/timer.cpp`, `ui/ui.cpp`, and
+//! `ui/dlg/dlg_anime_info.cpp` (`NowPlayingDialog`).
+
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use egui::{Ui, ViewportCommand, vec2};
+use taiga_core::ListStatus;
+use taiga_core::playing::{self, Media};
+use taiga_core::recognition::Recognizer;
+
+use crate::app::{App, Page};
+use crate::dialogs::{self, Action};
+use crate::tray::Command;
+use crate::views;
+
+/// v1 `recognition/general/detectioninterval` has this default value.
+const DETECTION_INTERVAL: Duration = Duration::from_secs(3);
+
+impl App {
+    // [impl->REQ-PLAYER-DETECT]
+    /// Examines the windows in a thread. The thread sends the media when it changes.
+    pub fn start_detection(&mut self, ctx: &egui::Context) {
+        let (sender, receiver) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let players = playing::players();
+            let mut last: Option<Vec<Media>> = None;
+            loop {
+                let found = playing::media(&players, &playing::windows());
+                if last.as_ref() != Some(&found) {
+                    // The receiver is gone if the user closed the application.
+                    if sender.send(found.clone()).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                    last = Some(found);
+                }
+                std::thread::sleep(DETECTION_INTERVAL);
+            }
+        });
+        self.media = Some(receiver);
+    }
+
+    // [impl->REQ-NOW-PLAYING-TRACK]
+    /// Follows the media, and sets the episode as watched when the update delay is over.
+    pub fn track(&mut self, ctx: &egui::Context, now: i64) {
+        if let Some(found) = self.media.as_ref().and_then(|r| r.try_iter().last()) {
+            self.media_changed(&found, now);
+        }
+        let delay = self.data.behavior.update_delay;
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        if let Some(number) = playing.due(&self.data, delay, now) {
+            playing.done = true;
+            let id = playing.found.anime_id;
+            self.act(id, Action::Watched(number));
+        } else if !playing.done && playing.episode(&self.data).is_some() {
+            let seconds = playing.remaining(delay, now).max(1) as u64;
+            ctx.request_repaint_after(Duration::from_secs(seconds));
+        }
+    }
+
+    pub fn media_changed(&mut self, found: &[Media], now: i64) {
+        let recognizer = self
+            .recognizer
+            .get_or_insert_with(|| Recognizer::new(&self.data));
+        let before = self.playing.as_ref().map(|p| p.media.clone());
+        self.playing = playing::follow(self.playing.take(), found, recognizer, now);
+        let Some(playing) = &self.playing else {
+            return;
+        };
+        if before.as_ref() == Some(&playing.media) {
+            return;
+        }
+        let id = playing.found.anime_id;
+        self.message = match self.data.anime.get(&id) {
+            Some(anime) => format!("Watching: {}{}", self.data.title(anime), episode(playing)),
+            None => format!("Watching: {} (not recognized)", playing.media.title),
+        };
+        if id != 0 && self.data.behavior.go_to_now_playing {
+            self.page = Page::NowPlaying;
+        }
+    }
+
+    // [impl->REQ-TRAY]
+    /// Answers the tray icon, hides the window instead of a close, and updates the tooltip.
+    pub fn tray_logic(&mut self, ctx: &egui::Context) {
+        let Some(tray) = &mut self.tray else {
+            return;
+        };
+        for command in tray.commands() {
+            match command {
+                Command::Show => {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                Command::Exit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
+        let close = ctx.input(|i| i.viewport().close_requested());
+        if close && self.data.behavior.close_to_tray && !self.quitting {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        let mut tooltip = String::from("Taiga");
+        if let Some(playing) = &self.playing
+            && let Some(anime) = self.data.anime.get(&playing.found.anime_id)
+        {
+            let title = self.data.title(anime);
+            tooltip += &format!("\nWatching: {title}{}", episode(playing));
+        }
+        tray.set_tooltip(tooltip);
+    }
+}
+
+/// " #n", or nothing for media without an episode number.
+fn episode(playing: &playing::Playing) -> String {
+    match playing.found.episodes {
+        Some((first, last)) if first != last => format!(" #{first}-{last}"),
+        Some((_, last)) => format!(" #{last}"),
+        None => String::new(),
+    }
+}
+
+// [impl->REQ-NOW-PLAYING-VIEW]
+/// The media that plays, or the next episodes to watch.
+pub fn page(app: &mut App, ui: &mut Ui) {
+    let Some(playing) = app.playing.clone() else {
+        return continue_watching(app, ui);
+    };
+    let id = playing.found.anime_id;
+    let Some(anime) = app.data.anime.get(&id).cloned() else {
+        ui.heading(&playing.found.title);
+        ui.label(format!("{}: {}", playing.media.player, playing.media.title));
+        ui.add_space(8.0);
+        ui.label("Taiga cannot identify this title.");
+        if let Some(search) = &mut app.search
+            && ui.button("Search AniList").clicked()
+        {
+            search.search_for(&playing.found.title, ui.ctx());
+            app.page = Page::Search;
+        }
+        return;
+    };
+    ui.horizontal_top(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(160.0, 225.0), egui::Sense::hover());
+        views::paint_poster(app, ui, &anime, rect);
+        ui.vertical(|ui| {
+            ui.heading(app.data.title(&anime));
+            ui.label(format!("Now playing: Episode{}", episode(&playing)));
+            ui.label(format!("Player: {}", playing.media.player));
+            ui.add_space(8.0);
+            let delay = app.data.behavior.update_delay;
+            let now = chrono::Utc::now().timestamp();
+            let update = playing.episode(&app.data).filter(|_| !playing.done);
+            if let Some(number) = update {
+                let seconds = playing.remaining(delay, now);
+                ui.label(format!(
+                    "List update in {}:{:02} (episode {number})",
+                    seconds / 60,
+                    seconds % 60
+                ));
+                if ui.button("Cancel update").clicked()
+                    && let Some(playing) = &mut app.playing
+                {
+                    playing.done = true;
+                }
+            }
+            ui.add_space(8.0);
+            let mut action = None;
+            ui.horizontal(|ui| {
+                let entry = app.data.entries.get(&id);
+                let in_list = entry.is_some_and(|e| e.status != ListStatus::NotInList);
+                if app.sync.is_some() {
+                    if in_list {
+                        if ui.button("Edit").clicked() {
+                            action = Some(Action::Edit);
+                        }
+                    } else {
+                        ui.menu_button("Add to list", |ui| {
+                            action = dialogs::statuses(ui).map(Action::Add);
+                        });
+                    }
+                }
+                let next = playing.found.episodes.map_or(1, |(_, last)| last + 1);
+                let more = anime.episode_count <= 0 || next <= anime.episode_count;
+                if more && ui.button(format!("Play next episode (#{next})")).clicked() {
+                    action = Some(Action::Play(next));
+                }
+            });
+            if let Some(action) = action {
+                app.selected_anime = Some(id);
+                app.act(id, action);
+            }
+        });
+    });
+}
+
+/// v1 shows the next episodes of the anime that the user watches, and links to play them.
+fn continue_watching(app: &mut App, ui: &mut Ui) {
+    ui.heading("Continue watching");
+    let files: Vec<_> = taiga_core::folders::playable(&app.data, &app.roots)
+        .into_iter()
+        .take(20)
+        .cloned()
+        .collect();
+    if files.is_empty() {
+        ui.label("No next episode is in the library folders.");
+        if ui.button("Scan available episodes").clicked() {
+            app.scan_wanted = true;
+        }
+        return;
+    }
+    for file in files {
+        let Some(video) = &file.video else {
+            continue;
+        };
+        let title = app
+            .data
+            .anime
+            .get(&video.anime_id)
+            .map_or(video.title.as_str(), |a| app.data.title(a));
+        let number = app
+            .data
+            .entries
+            .get(&video.anime_id)
+            .map_or(1, |e| e.watched_episodes + 1);
+        let text = format!("{title} #{number}");
+        if ui.link(text).on_hover_text(&file.name).clicked() {
+            app.play(&file);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::kittest::Queryable;
+
+    use super::*;
+    use crate::views::tests::editable;
+
+    // [unit->REQ-NOW-PLAYING-VIEW] [unit->REQ-NOW-PLAYING-TRACK]
+    #[test]
+    fn shows_the_media_and_updates_the_list() {
+        let (dir, opened, mut harness) = editable(Page::List);
+        let now = chrono::Utc::now().timestamp();
+        let alpha = Media {
+            player: "mpv".into(),
+            title: "[Group] Alpha - 03 [1080p].mkv".into(),
+        };
+        harness
+            .state_mut()
+            .media_changed(std::slice::from_ref(&alpha), now);
+        harness.run();
+        assert_eq!(harness.state().page, Page::NowPlaying);
+        harness.get_by_label("Now playing: Episode #3");
+        harness.get_by_label("List update in 2:00 (episode 3)");
+        harness.get_by_label("Play next episode (#4)");
+
+        // The list shows the play marker.
+        harness.get_by_label("Watching (2)").click();
+        harness.run();
+        harness.get_by_label("Now playing");
+
+        // The update is due after the delay.
+        let ctx = harness.ctx.clone();
+        harness.state_mut().track(&ctx, now + 119);
+        assert_eq!(harness.state().data.entries[&1].watched_episodes, 2);
+        harness.state_mut().track(&ctx, now + 120);
+        assert_eq!(harness.state().data.entries[&1].watched_episodes, 3);
+        assert!(harness.state().playing.as_ref().unwrap().done);
+
+        // Media that is not recognized.
+        let unknown = Media {
+            player: "mpv".into(),
+            title: "Unknown Show - 05.mkv".into(),
+        };
+        harness.state_mut().page = Page::List;
+        harness.state_mut().media_changed(&[unknown], now);
+        harness.run();
+        assert_eq!(harness.state().page, Page::List);
+        harness.get_by_label("Now Playing").click();
+        harness.run();
+        harness.get_by_label("Taiga cannot identify this title.");
+
+        // Without media, the page shows the next episodes in the library.
+        harness.state_mut().media_changed(&[], now);
+        harness.run();
+        harness.get_by_label("Continue watching");
+        harness.get_by_label("Beta #1").click();
+        harness.run();
+        assert_eq!(*opened.borrow(), [dir.path().join("Beta - 01.mkv")]);
+    }
+}

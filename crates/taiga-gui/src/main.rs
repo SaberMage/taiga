@@ -2,8 +2,10 @@
 
 mod app;
 mod dialogs;
+mod now_playing;
 mod search;
 mod sync;
+mod tray;
 mod views;
 
 use app::App;
@@ -46,7 +48,15 @@ fn main() -> eframe::Result {
             .with_title("Taiga")
             .with_app_id(APP_ID)
             .with_inner_size([1200.0, 800.0])
-            .with_min_inner_size([640.0, 400.0]),
+            .with_min_inner_size([640.0, 400.0])
+            .with_icon(match tray::pixels() {
+                Ok((rgba, width, height)) => egui::IconData {
+                    rgba,
+                    width,
+                    height,
+                },
+                Err(_) => egui::IconData::default(),
+            }),
         ..Default::default()
     };
     eframe::run_native(
@@ -75,6 +85,11 @@ fn main() -> eframe::Result {
                 app.set_prefs(prefs);
             }
             app.start_scan(&cc.egui_ctx);
+            app.start_detection(&cc.egui_ctx);
+            match tray::Tray::new(&cc.egui_ctx) {
+                Ok(tray) => app.tray = Some(tray),
+                Err(error) => app.message = error,
+            }
             Ok(Box::new(app))
         }),
     )

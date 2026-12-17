@@ -1,0 +1,75 @@
+# M6 — Now Playing and the system tray
+
+## Goal
+
+Taiga v1 finds the video that a media player plays. It shows the anime on the "Now Playing" page,
+and it updates the list after the user watches the episode. v1 also has an icon in the system tray.
+This milestone does these two features.
+
+Source: upstream v1 `track/media.cpp`, `media/anime_util.cpp` (`StartWatching`, `UpdateList`,
+`IsUpdateAllowed`), `taiga/timer.cpp`, `ui/dlg/dlg_anime_info.cpp` (`NowPlayingDialog`),
+`ui/ui.cpp` (`OnAnimeWatchingStart`), `ui/dlg/dlg_main.cpp` (tray), and the players data of
+Anisthesia (`data/players.anisthesia`).
+
+## Scope
+
+<!-- [doc->REQ-PLAYER-DATA] [doc->REQ-PLAYER-DETECT] -->
+### Detection of media players
+
+- The application contains the players data of Anisthesia. The data is in the public domain.
+- Each 3 seconds, the application examines the visible windows. A window is a player when its
+  window class and the name of its program agree with an entry of the data.
+- The title of the media comes from the window title, with the `window_title` format of the
+  player. A format that starts with `^` is a regular expression. The first group that is not empty
+  is the title. A match without a group gives no title.
+- If the current media is still in a player, the application keeps it.
+
+<!-- [doc->REQ-NOW-PLAYING-TRACK] -->
+### Recognition and the list update
+
+- The application recognizes the title with the same rules as the files in the library folders.
+- When the update delay is over and the media is still in the player, the application sets the
+  episode as watched. The update delay comes from the v1 setting `account/update/delay`. Its default
+  value is 120 seconds.
+- The rules of v1 `IsUpdateAllowed` apply: the anime is in the list, the anime is not completed
+  (unless the user watches it again), and the episode is after the last watched episode and not
+  after the last episode. A file without an episode number is episode 1 of an anime that has one
+  episode.
+- The application does one update for each media. The user can cancel the update.
+
+<!-- [doc->REQ-NOW-PLAYING-VIEW] -->
+### The "Now Playing" page
+
+- The sidebar has the item "Now Playing".
+- Without media, the page shows "Continue watching": the next episodes in the library folders.
+  A click plays the episode.
+- With recognized media, the page shows the poster, the title, the episode, the player, and the
+  time to the list update. It has the buttons "Cancel update", "Edit" or "Add to list", and
+  "Play next episode".
+- With media that is not recognized, the page shows the title and a button that searches AniList.
+- When the application recognizes new media, it shows the page. The v1 setting
+  `account/update/gotonowplaying` controls this.
+- In the list, the first column shows a play marker for the anime that plays.
+
+<!-- [doc->REQ-TRAY] -->
+### The system tray
+
+- The application shows its icon in the system tray. The tooltip shows "Watching: title #n" when
+  media plays.
+- A click on the icon shows the window. The menu of the icon has "Open Taiga" and "Exit".
+- When the v1 setting `program/general/close` is on, the close button of the window hides the
+  window. "Exit" stops the application.
+
+## Not in scope
+
+- The players that need the list of open files or UI Automation: web browsers, and players
+  without a `window_title` format. See ADR 0005.
+- The confirmation before the update (`asktoconfirm`), "wait for the player to close"
+  (`waitplayer`), "check that the player is active" (`checkplayer`), and minimize to tray.
+- The list of similar titles for media that is not recognized.
+- Notification balloons, and the share menu.
+
+## Gate
+
+Build, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and `traceable-reqs check` are
+green.

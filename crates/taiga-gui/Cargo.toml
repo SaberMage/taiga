@@ -15,10 +15,11 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 eframe = { version = "0.38.1", features = ["persistence"] }
 egui = "0.38.1"
 egui_extras = { version = "0.38.1", features = ["image", "file", "http"] }
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }
 open = { version = "5.4.5", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 taiga-core = { path = "../taiga-core" }
+tray-icon = "0.28.0"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }

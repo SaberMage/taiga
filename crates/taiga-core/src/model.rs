@@ -171,6 +171,29 @@ pub struct Data {
     pub poster_dir: PathBuf,
     /// The text of `anime-relations.txt`, or an empty text.
     pub relations: String,
+    pub behavior: Behavior,
+}
+
+/// The v1 settings of the media detection and of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Behavior {
+    /// Seconds from the start of the media to the list update. v1 `account/update/delay`.
+    pub update_delay: i64,
+    /// Show the Now Playing page for new media. v1 `account/update/gotonowplaying`.
+    pub go_to_now_playing: bool,
+    /// The close button hides the window. v1 `program/general/close`.
+    pub close_to_tray: bool,
+}
+
+impl Default for Behavior {
+    /// The default values of v1.
+    fn default() -> Self {
+        Self {
+            update_delay: 120,
+            go_to_now_playing: true,
+            close_to_tray: false,
+        }
+    }
 }
 
 impl Data {
@@ -187,6 +210,7 @@ impl Data {
             library_folders: Vec::new(),
             poster_dir: PathBuf::new(),
             relations: String::new(),
+            behavior: Behavior::default(),
         }
     }
 

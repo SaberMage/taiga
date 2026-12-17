@@ -8,18 +8,21 @@ use std::sync::mpsc::{Receiver, channel};
 use serde::{Deserialize, Serialize};
 use taiga_core::folders::{self, Item};
 use taiga_core::list::{self, Column, Filter, Sort};
+use taiga_core::playing::{Media, Playing};
 use taiga_core::recognition::Recognizer;
 use taiga_core::{Data, FuzzyDate, ListStatus, format};
 
 use crate::dialogs::{Action, Dialog};
 use crate::search::SearchPage;
 use crate::sync::Sync;
-use crate::views;
+use crate::tray::Tray;
+use crate::{now_playing, views};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Page {
     #[default]
     List,
+    NowPlaying,
     Cards,
     Library,
     Search,
@@ -75,6 +78,13 @@ pub struct App {
     pub expanded: HashSet<PathBuf>,
     pub selected_path: Option<PathBuf>,
     pub message: String,
+    /// The media that plays now.
+    pub playing: Option<Playing>,
+    pub media: Option<Receiver<Vec<Media>>>,
+    pub recognizer: Option<Recognizer>,
+    pub tray: Option<Tray>,
+    /// The user selected "Exit". The close button then does not hide the window.
+    pub quitting: bool,
 }
 
 impl App {
@@ -124,6 +134,11 @@ impl App {
             expanded: HashSet::new(),
             selected_path: None,
             message: String::new(),
+            playing: None,
+            media: None,
+            recognizer: None,
+            tray: None,
+            quitting: false,
         }
     }
 
@@ -252,6 +267,11 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        let now_playing = self.page == Page::NowPlaying;
+        if ui.selectable_label(now_playing, "Now Playing").clicked() {
+            self.page = Page::NowPlaying;
+        }
         ui.add_space(8.0);
         ui.strong("Anime list");
         let statuses = ListStatus::IN_LIST.map(Some);
@@ -385,14 +405,20 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// It runs also when the window is hidden in the tray.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_scan();
-        self.receive_sync(ui.ctx());
-        self.synchronize_when_due(ui.ctx());
+        self.receive_sync(ctx);
+        self.synchronize_when_due(ctx);
         self.receive_search();
         if std::mem::take(&mut self.scan_wanted) {
-            self.start_scan(ui.ctx());
+            self.start_scan(ctx);
         }
+        self.track(ctx, chrono::Utc::now().timestamp());
+        self.tray_logic(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::left("sidebar")
             .exact_size(160.0)
             .resizable(false)
@@ -420,6 +446,7 @@ impl eframe::App for App {
                 return;
             }
             match self.page {
+                Page::NowPlaying => now_playing::page(self, ui),
                 Page::List => views::list(self, ui),
                 Page::Cards => views::cards(self, ui),
                 Page::Library => views::library(self, ui),

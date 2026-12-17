@@ -8,6 +8,7 @@ pub mod folders;
 pub mod format;
 pub mod list;
 pub mod model;
+pub mod playing;
 pub mod recognition;
 pub mod state;
 pub mod v1;

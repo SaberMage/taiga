@@ -37,6 +37,15 @@ impl SearchPage {
         }
     }
 
+    /// Starts a search for a title.
+    pub fn search_for(&mut self, text: &str, ctx: &egui::Context) {
+        self.filter = Search {
+            text: text.into(),
+            ..Default::default()
+        };
+        self.start(self.filter.clone(), 1, ctx);
+    }
+
     pub fn count(&self) -> usize {
         self.rows.len()
     }
