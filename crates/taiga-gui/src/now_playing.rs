@@ -269,11 +269,8 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// The family of the bold font. `main` adds it when the system has a bold font.
-pub const BOLD: &str = "bold";
-
 /// The title and the episode number in a row at the bottom of the poster. The row has a black
-/// background that is darker on the right side. The row is at most 40% of the poster. The tops of
+/// background that is darker on the right side, and the text has a soft black shadow. The row is at most 40% of the poster. The tops of
 /// the letters of the title and of the number are on one line when the title is short. The number
 /// is at the bottom of the row. An anime with one episode has no number.
 fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
@@ -283,12 +280,7 @@ fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
         .map(|n| painter.layout_no_wrap(n.to_string(), FontId::proportional(36.0), Color32::WHITE));
     let number_width = number.as_ref().map_or(0.0, |n| n.size().x + PADDING);
     let width = (poster.width() - number_width - 2.0 * PADDING).max(20.0);
-    let bold = egui::FontFamily::Name(BOLD.into());
-    let family = match ui.fonts(|f| f.families().contains(&bold)) {
-        true => bold,
-        false => egui::FontFamily::Proportional,
-    };
-    let font = FontId::new(15.0, family);
+    let font = FontId::proportional(15.0);
     let line = ui.fonts_mut(|f| f.row_height(&font));
     let probe = painter.layout_no_wrap("A".into(), font.clone(), Color32::WHITE);
     // The title moves down by the difference between the tops of the first letters.
@@ -317,15 +309,20 @@ fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
     painter.add(background);
 
     let top = row.top() + PADDING;
-    painter.galley(
-        pos2(row.left() + PADDING, top + title_y),
-        title,
-        Color32::WHITE,
-    );
+    shadowed(&painter, pos2(row.left() + PADDING, top + title_y), title);
     if let Some(number) = number {
         let corner = row.right_bottom() - vec2(PADDING, PADDING) - number.size();
-        painter.galley(corner, number, Color32::WHITE);
+        shadowed(&painter, corner, number);
     }
+}
+
+/// Paints the text on a semitransparent black shadow that is offset down and to the right.
+fn shadowed(painter: &egui::Painter, pos: egui::Pos2, galley: std::sync::Arc<egui::Galley>) {
+    for (offset, alpha) in [(2.0, 70), (1.0, 110)] {
+        let shadow = Color32::from_black_alpha(alpha);
+        painter.galley_with_override_text_color(pos + vec2(offset, offset), galley.clone(), shadow);
+    }
+    painter.galley(pos, galley, Color32::WHITE);
 }
 
 /// The distance from the top of the text to the top of its first visible letter.
