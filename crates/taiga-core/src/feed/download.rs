@@ -103,7 +103,10 @@ pub fn plan(
     })
 }
 
-/// Starts the program and does not wait for it. The GUI replaces it in tests.
+/// A function that starts a program. The GUI replaces `launch` in tests.
+pub type Launch<'a> = dyn Fn(&Path, &[OsString]) -> Result<(), String> + 'a;
+
+/// Starts the program and does not wait for it.
 pub fn launch(program: &Path, arguments: &[OsString]) -> Result<(), String> {
     std::process::Command::new(program)
         .args(arguments)
@@ -118,7 +121,7 @@ pub fn launch(program: &Path, arguments: &[OsString]) -> Result<(), String> {
 pub fn run(
     plan: &Plan,
     fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-    launch: &dyn Fn(&Path, &[OsString]) -> Result<(), String>,
+    launch: &Launch,
 ) -> Result<(), String> {
     if let Some(file) = &plan.file {
         let bytes = fetch(&plan.url)?;
@@ -292,7 +295,10 @@ mod tests {
             children: Some(vec![file("A/X/1.mkv", 1), file("A/Y/1.mkv", 2)]),
             ..Default::default()
         };
-        assert_eq!(anime_folder(&[root.clone()], 2), Some(PathBuf::from("A/Y")));
+        assert_eq!(
+            anime_folder(std::slice::from_ref(&root), 2),
+            Some(PathBuf::from("A/Y"))
+        );
         assert_eq!(anime_folder(&[root], 3), None);
     }
 }
