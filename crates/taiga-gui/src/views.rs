@@ -710,6 +710,28 @@ pub mod tests {
         assert!(harness.state().dialog.is_none());
     }
 
+    // [unit->REQ-INFO-DETAILS]
+    #[test]
+    fn information_shows_the_details_and_opens_the_editor() {
+        let (_dir, _, mut harness) = editable(Page::List);
+        let data = Arc::make_mut(&mut harness.state_mut().data);
+        let anime = data.anime.get_mut(&1).unwrap();
+        anime.kind = taiga_core::AnimeType::Ova;
+        anime.episode_length = 24;
+        anime.tags = vec!["Tag Alpha".into()];
+        harness.get_by_label("Alpha").click_secondary();
+        harness.run();
+        harness.get_by_label("Information").click();
+        harness.run();
+        harness.get_by_label("Tag Alpha");
+        harness.get_by_label("24m per episode");
+        harness.get_by_label("Edit…").click();
+        harness.run();
+        let dialog = &harness.state().dialog;
+        assert!(matches!(dialog, Some(dialogs::Dialog::Edit(_))));
+        harness.get_by_label("Save");
+    }
+
     // [unit->REQ-VIEW-CARDS]
     #[test]
     fn card_view_shows_the_summary_of_each_anime() {

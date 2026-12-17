@@ -44,6 +44,7 @@ fragment MediaFragment on Media {
   startDate { year month day }
   endDate { year month day }
   coverImage { extraLarge }
+  tags { name isMediaSpoiler }
   studios { edges { isMain node { name } } }
   nextAiringEpisode { episode airingAt }
 }";
@@ -436,6 +437,14 @@ fn parse_media(json: &Value) -> Option<Anime> {
         date_finished: date(&json["endDate"]),
         image_url: text(&json["coverImage"]["extraLarge"]),
         genres: texts(&json["genres"]),
+        tags: json["tags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| !t["isMediaSpoiler"].as_bool().unwrap_or(false))
+            .map(|t| text(&t["name"]))
+            .filter(|t| !t.is_empty())
+            .collect(),
         producers: companies(false),
         studios: companies(true),
         score: int(&json["averageScore"]) as f32 / 10.0,
@@ -536,6 +545,10 @@ mod tests {
                     { "isMain": false, "node": { "name": "Producer" } },
                 ] },
                 "nextAiringEpisode": { "episode": 5, "airingAt": 1800000000 },
+                "tags": [
+                    { "name": "Tag", "isMediaSpoiler": false },
+                    { "name": "Spoiler", "isMediaSpoiler": true },
+                ],
             },
         })
     }
@@ -561,7 +574,7 @@ mod tests {
         Pending { entry, change }
     }
 
-    // [unit->REQ-SYNC-FETCH] [unit->REQ-AIRING-NEXT]
+    // [unit->REQ-SYNC-FETCH] [unit->REQ-AIRING-NEXT] [unit->REQ-INFO-DETAILS]
     #[test]
     fn gets_all_chunks_of_the_list() {
         let answers = vec![
@@ -582,6 +595,7 @@ mod tests {
         assert_eq!(anime.synonyms, ["N", "S"]);
         assert_eq!((&*anime.japanese, anime.last_aired_episode), ("", 4));
         assert_eq!(anime.next_episode_time, 1800000000);
+        assert_eq!(anime.tags, ["Tag"]);
         assert_eq!(
             (&*anime.studios[0], &*anime.producers[0]),
             ("Studio", "Producer")

@@ -337,3 +337,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-POSTER-CACHE"
 title = "A poster from the web goes to the posters folder in the state folder, and the next session loads it from that file"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-INFO-DETAILS"
+title = "The Information window shows the duration and the tags of upstream MediaDialog, and opens the entry editor"
+required_stages = ["doc", "impl", "unit"]

@@ -10,6 +10,20 @@ pub fn number(value: i32) -> String {
     }
 }
 
+// [impl->REQ-INFO-DETAILS]
+/// Source: upstream `MediaDialog::initDetails`. Empty for TV and for an unknown length.
+pub fn duration(anime: &Anime) -> String {
+    if anime.episode_length <= 0 || anime.kind == AnimeType::Tv {
+        return String::new();
+    }
+    let length = format!("{}m", anime.episode_length);
+    if anime.episode_count == 1 {
+        length
+    } else {
+        format!("{length} per episode")
+    }
+}
+
 pub fn file_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut value = bytes as f64;
@@ -271,6 +285,21 @@ mod tests {
             anime_url(Service::AniList, 21),
             "https://anilist.co/anime/21"
         );
+    }
+
+    // [unit->REQ-INFO-DETAILS]
+    #[test]
+    fn duration_is_only_for_types_other_than_tv() {
+        let anime = |kind, episode_count| Anime {
+            kind,
+            episode_count,
+            episode_length: 24,
+            ..Default::default()
+        };
+        assert_eq!(duration(&anime(AnimeType::Tv, 12)), "");
+        assert_eq!(duration(&anime(AnimeType::Movie, 1)), "24m");
+        assert_eq!(duration(&anime(AnimeType::Ova, 0)), "24m per episode");
+        assert_eq!(duration(&Anime::default()), "");
     }
 
     // [unit->REQ-MENU-NYAA]

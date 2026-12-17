@@ -55,3 +55,10 @@ The History page shows in the sidebar under "Now Playing".
 1. Open the card view of an anime that you added after the last use of Taiga v1. Its poster must
    show. The folder `%APPDATA%\taiga-rs\data\posters` must now have a file for it.
 2. Close Taiga, disconnect from the network, and start Taiga again. The poster must still show.
+
+## M12: Information window
+
+1. Right-click a movie or an OVA in the list, and click "Information". The rows "Duration" and
+   "Tags" must show. Compare the tags with the page of the anime on AniList. Spoiler tags must not
+   show.
+2. Click "Edit…". The edit dialog of the anime must open.

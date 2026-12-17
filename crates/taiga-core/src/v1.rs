@@ -279,6 +279,7 @@ fn read_anime(node: Node, service: &str) -> Option<Anime> {
         date_finished: FuzzyDate::parse(&text(node, "date_end")),
         image_url: text(node, "image"),
         genres: split(&text(node, "genres"), ", "),
+        tags: split(&text(node, "tags"), ", "),
         producers: split(&text(node, "producers"), ", "),
         studios: split(&text(node, "studios"), ", "),
         score: value(node, "score"),
@@ -377,6 +378,7 @@ mod tests {
         assert_eq!(anime.kind, AnimeType::Tv);
         assert_eq!(anime.status, AiringStatus::Finished);
         assert_eq!(anime.genres, ["Action", "Adventure", "Drama"]);
+        assert_eq!(anime.tags, ["Military", "Shounen"]);
         assert_eq!(anime.date_started, FuzzyDate::new(2009, 4, 5));
         assert_eq!(anime.score, 9.1);
 

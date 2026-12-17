@@ -24,7 +24,7 @@ a rule before you write the rule in Rust. The terms are in `CONTEXT.md`.
 | Sort, secondary sort, and filters | `gui/models/anime_list_proxy_model.cpp` | M1 |
 | v1 data reader | `compat/` | M1, read only |
 | Posters | `gui/utils/image_provider.cpp` | M1. M11: disk cache for the posters from the web |
-| Anime details and entry editor | `gui/media/` | M2, only the entry editor |
+| Anime details and entry editor | `gui/media/` | M2: entry editor. M12: details without the settings tab |
 | Search and seasons | `gui/search/`, `sync/` | M3, only AniList |
 | Service synchronization and queue | `sync/` | M2, only AniList |
 | Playback detection | `track/`, `deps/anisthesia` | M6 |

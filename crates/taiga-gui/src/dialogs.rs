@@ -340,7 +340,7 @@ impl App {
         .inner
     }
 
-    // [impl->REQ-MENU-INFO]
+    // [impl->REQ-MENU-INFO] [impl->REQ-INFO-DETAILS]
     fn info_dialog(&mut self, ui: &mut Ui, id: i32) -> bool {
         let data = self.data.clone();
         let Some(anime) = data.anime.get(&id) else {
@@ -367,6 +367,7 @@ impl App {
                 ("Synonyms", list(&anime.synonyms)),
                 ("Type", format::anime_type(anime.kind).to_owned()),
                 ("Episodes", format::number(anime.episode_count)),
+                ("Duration", format::duration(anime)),
                 ("Status", format::airing_status(anime.status).to_owned()),
                 ("Season", format::season(anime.date_started)),
                 (
@@ -375,6 +376,7 @@ impl App {
                 ),
                 ("Score", format::score(anime.score)),
                 ("Genres", list(&anime.genres)),
+                ("Tags", list(&anime.tags)),
                 ("Studios", list(&anime.studios)),
                 ("Producers", list(&anime.producers)),
                 (
@@ -399,7 +401,16 @@ impl App {
             .max_height(220.0)
             .show(ui, |ui| ui.label(format::plain_text(&anime.synopsis)));
         ui.add_space(8.0);
-        ui.button("Close").clicked()
+        ui.horizontal(|ui| {
+            // Upstream shows the entry editor in a tab of this window.
+            let editable = self.sync.is_some() && data.entries.contains_key(&id);
+            if editable && ui.button("Edit…").clicked() {
+                self.act(id, Action::Edit);
+                return true;
+            }
+            ui.button("Close").clicked()
+        })
+        .inner
     }
 
     // [impl->REQ-ANILIST-LOGIN]

@@ -108,6 +108,9 @@ pub struct Anime {
     pub date_finished: FuzzyDate,
     pub image_url: String,
     pub genres: Vec<String>,
+    /// The tags that are not spoilers.
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub producers: Vec<String>,
     pub studios: Vec<String>,
     /// Community score from 0 to 10.
