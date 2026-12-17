@@ -135,7 +135,12 @@ impl App {
             }
             Action::Info => return self.dialog = Some(Dialog::Info(id)),
             Action::Nyaa => {
-                let url = format::nyaa_url(&self.title_of(id));
+                let title = self.title_of(id);
+                if let Some(page) = &mut self.torrents {
+                    page.search(&title);
+                    return self.page = crate::app::Page::Torrents;
+                }
+                let url = format::nyaa_url(&title);
                 return self.open_or_explain(std::path::Path::new(&url), "the web browser");
             }
             Action::Scan => return self.scan_wanted = true,

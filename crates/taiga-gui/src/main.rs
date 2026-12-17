@@ -7,6 +7,7 @@ mod now_playing;
 mod search;
 mod splash;
 mod sync;
+mod torrents;
 mod tray;
 mod views;
 
@@ -21,8 +22,11 @@ use taiga_core::{Data, Service, state, v1};
 const APP_ID: &str = "taiga-rs";
 
 // [impl->REQ-STATE-FILE]
-/// Loads the data of v1 and the state. `File` is the lock of the state folder.
-fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
+/// The state, the lock of the state folder, and the Torrents page.
+type Loaded = (Sync, std::fs::File, Option<torrents::TorrentsPage>);
+
+/// Loads the data of v1 and the state.
+fn load() -> Result<(Data, Option<Loaded>), String> {
     let dir = v1::default_dir().ok_or("Cannot find the data folder. Set TAIGA_DATA.")?;
     let mut data = v1::load(&dir)?;
     if data.service != Service::AniList {
@@ -32,6 +36,13 @@ fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
     let lock = state::lock(&folder)?;
     let file = state::path(&folder, &data);
     state::load(&file, &mut data)?;
+    // [impl->REQ-TORRENTS-PAGE] Without the v1 torrent settings, there is no Torrents page.
+    let torrents = v1::torrent_settings(&dir).ok().map(|settings| {
+        let archive = v1::feed_archive(&dir).unwrap_or_default();
+        let fetch = std::sync::Arc::new(taiga_core::feed::fetch);
+        let launch = std::sync::Arc::new(taiga_core::feed::download::launch);
+        torrents::TorrentsPage::new(settings, archive, &folder.join("feed"), fetch, launch)
+    });
     let token_file = sync::token_file(&file);
     let connect = move || {
         // [impl->REQ-ANILIST-LOGIN] A token of the login in this application comes first.
@@ -56,7 +67,8 @@ fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
         }
         Ok(Box::new(AniList::new(token)) as Box<dyn Remote>)
     };
-    Ok((data, Some((Sync::new(file, Box::new(connect)), lock))))
+    let sync = Sync::new(file, Box::new(connect));
+    Ok((data, Some((sync, lock, torrents))))
 }
 
 fn main() -> eframe::Result {
@@ -64,7 +76,10 @@ fn main() -> eframe::Result {
         Ok((data, sync)) => (Ok(data), sync),
         Err(error) => (Err(error), None),
     };
-    let (sync, _lock) = sync.unzip();
+    let (sync, _lock, torrents) = match sync {
+        Some((sync, lock, torrents)) => (Some(sync), Some(lock), torrents),
+        None => (None, None, None),
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Taiga")
@@ -92,6 +107,7 @@ fn main() -> eframe::Result {
             match app.data.service {
                 Service::AniList => {
                     app.sync = sync;
+                    app.torrents = torrents;
                     if app.sync.is_some() {
                         let source = std::sync::Arc::new(taiga_core::anilist::search);
                         app.search = Some(search::SearchPage::new(source));

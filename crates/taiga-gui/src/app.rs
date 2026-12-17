@@ -15,6 +15,7 @@ use taiga_core::{Data, FuzzyDate, ListStatus, format};
 use crate::dialogs::{Action, Dialog};
 use crate::search::SearchPage;
 use crate::sync::Sync;
+use crate::torrents::TorrentsPage;
 use crate::tray::Tray;
 use crate::{now_playing, views};
 
@@ -26,6 +27,7 @@ pub enum Page {
     Cards,
     Library,
     Search,
+    Torrents,
 }
 
 /// A status view (see CONTEXT.md): a list status, or `None` for all the statuses.
@@ -57,6 +59,8 @@ pub struct App {
     pub sync: Option<Sync>,
     pub dialog: Option<Dialog>,
     pub search: Option<SearchPage>,
+    /// Without it, there is no Torrents page.
+    pub torrents: Option<TorrentsPage>,
     pub page: Page,
     list_page: Page,
     default_sort: Sort,
@@ -119,6 +123,7 @@ impl App {
             sync: None,
             dialog: None,
             search: None,
+            torrents: None,
             page: Page::List,
             list_page: Page::List,
             default_sort: Sort::default(),
@@ -306,6 +311,12 @@ impl App {
         if ui.selectable_label(library, "Library").clicked() {
             self.page = Page::Library;
         }
+        if self.torrents.is_some() {
+            let torrents = self.page == Page::Torrents;
+            if ui.selectable_label(torrents, "Torrents").clicked() {
+                self.page = Page::Torrents;
+            }
+        }
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
@@ -328,6 +339,8 @@ impl App {
                 }
             } else if self.page == Page::Search {
                 self.search_toolbar(ui);
+            } else if self.page == Page::Torrents {
+                self.torrents_toolbar(ui);
             } else {
                 for (page, name) in [(Page::List, "List"), (Page::Cards, "Cards")] {
                     if ui.selectable_label(self.page == page, name).clicked() {
@@ -426,6 +439,7 @@ impl eframe::App for App {
         self.receive_sync(ctx);
         self.synchronize_when_due(ctx);
         self.receive_search();
+        self.receive_torrents(ctx);
         if std::mem::take(&mut self.scan_wanted) {
             self.start_scan(ctx);
         }
@@ -444,6 +458,10 @@ impl eframe::App for App {
         egui::Panel::bottom("status").show(ui, |ui| {
             let count = match (&self.search, self.page) {
                 (Some(search), Page::Search) => format!("{} results", search.count()),
+                _ if self.page == Page::Torrents => match &self.torrents {
+                    Some(page) => format!("{} torrents", page.count()),
+                    None => String::new(),
+                },
                 _ => format!("{} anime", self.rows.len()),
             };
             let idle = self.message.is_empty() && self.page != Page::Library;
@@ -468,6 +486,7 @@ impl eframe::App for App {
                 Page::Cards => views::cards(self, ui),
                 Page::Library => views::library(self, ui),
                 Page::Search => self.search_results(ui),
+                Page::Torrents => self.torrents_table(ui),
             }
         });
         self.show_dialog(ui.ctx());

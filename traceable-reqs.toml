@@ -225,7 +225,7 @@ required_stages = ["doc", "impl", "unit"]
 
 [[requirements]]
 id = "REQ-MENU-NYAA"
-title = "The menu of an anime opens the nyaa.si search for its title in the web browser"
+title = "The menu of an anime opens the Torrents page with the Nyaa search for its title, or the nyaa.si search in the web browser when there is no Torrents page"
 required_stages = ["doc", "impl", "unit"]
 
 [[requirements]]
@@ -301,4 +301,9 @@ required_stages = ["doc", "impl", "unit"]
 [[requirements]]
 id = "REQ-TORRENT-DOWNLOAD"
 title = "Download saves the .torrent file in the state folder and starts qBittorrent with the file and the folder of the anime, as v1 mode 2"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-TORRENTS-PAGE"
+title = "The Torrents page reads the source feed or the search feed, shows the items with the result of the filters, and the user checks the items to download"
 required_stages = ["doc", "impl", "unit"]
