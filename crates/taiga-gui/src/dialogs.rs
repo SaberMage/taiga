@@ -213,7 +213,7 @@ impl App {
             .is_some()
     }
 
-    fn title_of(&self, id: i32) -> String {
+    pub(crate) fn title_of(&self, id: i32) -> String {
         match self.data.anime.get(&id) {
             Some(anime) => self.data.title(anime).to_owned(),
             None => format!("Anime {id}"),
@@ -501,7 +501,7 @@ impl App {
     }
 }
 
-fn describe(change: &Change, entry: Option<&ListEntry>) -> String {
+pub(crate) fn describe(change: &Change, entry: Option<&ListEntry>) -> String {
     if let Some(entry) = entry.filter(|_| change.added) {
         return format!("Add to list as {}", format::list_status(entry.status));
     }

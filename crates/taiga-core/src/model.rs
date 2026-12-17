@@ -153,6 +153,15 @@ pub struct ListEntry {
     pub notes: String,
 }
 
+/// One watched episode in the history. v1 `history/items/item`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Watched {
+    pub anime_id: i32,
+    pub episode: i32,
+    /// Unix time in seconds.
+    pub time: i64,
+}
+
 /// The data from the v1 data folder and from the state file.
 #[derive(Clone, Debug)]
 pub struct Data {
@@ -172,6 +181,10 @@ pub struct Data {
     /// The text of `anime-relations.txt`, or an empty text.
     pub relations: String,
     pub behavior: Behavior,
+    /// The watched episodes that this application recorded. The state file keeps them.
+    pub history: Vec<Watched>,
+    /// The watched episodes from the v1 history. They do not change.
+    pub v1_history: Vec<Watched>,
 }
 
 /// The v1 settings of the media detection and of the window.
@@ -211,6 +224,8 @@ impl Data {
             poster_dir: PathBuf::new(),
             relations: String::new(),
             behavior: Behavior::default(),
+            history: Vec::new(),
+            v1_history: Vec::new(),
         }
     }
 

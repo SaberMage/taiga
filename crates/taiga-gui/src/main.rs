@@ -2,6 +2,7 @@
 
 mod app;
 mod dialogs;
+mod history;
 mod launch;
 mod now_playing;
 mod search;

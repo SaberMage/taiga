@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::changes::Change;
-use crate::{Anime, Data, ListEntry, Rating};
+use crate::{Anime, Data, ListEntry, Rating, Watched};
 
 const VERSION: u32 = 1;
 
@@ -20,6 +20,9 @@ struct State {
     changes: BTreeMap<i32, Change>,
     entries: BTreeMap<i32, ListEntry>,
     anime: BTreeMap<i32, Anime>,
+    /// A file of an earlier build has no history.
+    #[serde(default)]
+    history: Vec<Watched>,
 }
 
 /// The state file of the active account. Each account has its own file.
@@ -53,6 +56,7 @@ pub fn load(path: &Path, data: &mut Data) -> Result<(), String> {
     data.synchronized = state.synchronized;
     data.changes = state.changes;
     data.entries = state.entries;
+    data.history = state.history;
     for (id, mut anime) in state.anime {
         if let Some(previous) = data.anime.get_mut(&id) {
             anime.user_titles = std::mem::take(&mut previous.user_titles);
@@ -79,6 +83,7 @@ pub fn save(path: &Path, data: &Data) -> Result<(), String> {
             .filter(|(id, _)| used(id))
             .map(|(id, anime)| (*id, anime.clone()))
             .collect(),
+        history: data.history.clone(),
     };
     let text = serde_json::to_string(&state).map_err(|e| e.to_string())?;
     let temporary = path.with_extension("tmp");
@@ -133,7 +138,7 @@ mod tests {
         data
     }
 
-    // [unit->REQ-STATE-FILE]
+    // [unit->REQ-STATE-FILE] [unit->REQ-HISTORY-OWN]
     #[test]
     fn the_state_survives_a_restart() {
         let folder = tempfile::tempdir().unwrap();
@@ -153,6 +158,8 @@ mod tests {
         load(&path, &mut second).unwrap();
         assert_eq!(second.entries, first.entries);
         assert_eq!(second.changes, first.changes);
+        assert_eq!(second.history, first.history);
+        assert_eq!(second.history.len(), 1);
         assert_eq!(second.anime[&1].user_titles, ["Title 1"]);
         assert_eq!(second.anime.len(), 2);
     }

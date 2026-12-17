@@ -28,6 +28,7 @@ pub enum Page {
     Library,
     Search,
     Torrents,
+    History,
 }
 
 /// A status view (see CONTEXT.md): a list status, or `None` for all the statuses.
@@ -285,6 +286,10 @@ impl App {
         if ui.selectable_label(now_playing, "Now Playing").clicked() {
             self.page = Page::NowPlaying;
         }
+        let history = self.page == Page::History;
+        if ui.selectable_label(history, "History").clicked() {
+            self.page = Page::History;
+        }
         ui.add_space(8.0);
         ui.strong("Anime list");
         let statuses = ListStatus::IN_LIST.map(Some);
@@ -487,6 +492,7 @@ impl eframe::App for App {
                 Page::Library => views::library(self, ui),
                 Page::Search => self.search_results(ui),
                 Page::Torrents => self.torrents_table(ui),
+                Page::History => crate::history::page(self, ui),
             }
         });
         self.show_dialog(ui.ctx());

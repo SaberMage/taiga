@@ -31,3 +31,15 @@ filters of Taiga v1. The application never changes the v1 files.
    library, but is on Nyaa. Close the player. The splash must show "Episode n is on Nyaa:
    Download" after one or two seconds. **Only if you agree to a real download**, push Enter:
    qBittorrent must open with that episode.
+
+## M9: History
+
+The History page shows in the sidebar under "Now Playing".
+
+1. Open the History page. The episodes from the Taiga v1 history must show, the newest first,
+   with the date and the time. They have no "Remove" button.
+2. Click "+" on an anime in the list. A new item must show at the top of the History page with a
+   "Remove" button. Click "-" to undo the episode (both changes go to AniList at the next
+   synchronization). Click "Remove" to remove the item.
+3. If the list has changes that AniList does not have yet, the "Queue" part must show them above
+   the table.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anime, Data, FuzzyDate, ListEntry, ListStatus, Rating};
+use crate::{Anime, Data, FuzzyDate, ListEntry, ListStatus, Rating, Watched};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Field {
@@ -129,6 +129,14 @@ pub fn edit(data: &mut Data, mut entry: ListEntry, now: i64) {
     let fields: Vec<_> = Field::ALL.into_iter().filter(different).collect();
     if fields.is_empty() {
         return;
+    }
+    // [impl->REQ-HISTORY-OWN]
+    if entry.watched_episodes > previous.watched_episodes {
+        data.history.push(Watched {
+            anime_id: entry.anime_id,
+            episode: entry.watched_episodes,
+            time: now,
+        });
     }
     entry.last_updated = now;
     let change = data.changes.entry(entry.anime_id).or_default();
@@ -428,6 +436,29 @@ mod tests {
 
     fn id_and_episode(data: &Data) -> (i64, i32) {
         (data.entries[&1].id, data.entries[&1].watched_episodes)
+    }
+
+    // [unit->REQ-HISTORY-OWN]
+    #[test]
+    fn a_higher_episode_makes_a_history_item() {
+        let mut data = data(&[entry(1, 2)]);
+        edit(&mut data, entry(1, 3), 50);
+        edit(&mut data, entry(1, 1), 60);
+        let mut notes = entry(1, 1);
+        notes.notes = "Good".into();
+        edit(&mut data, notes, 70);
+        edit(&mut data, entry(2, 4), 80);
+        let watched = Watched {
+            anime_id: 1,
+            episode: 3,
+            time: 50,
+        };
+        let new = Watched {
+            anime_id: 2,
+            episode: 4,
+            time: 80,
+        };
+        assert_eq!(data.history, [watched, new]);
     }
 
     // [unit->REQ-EDIT-ENTRY]

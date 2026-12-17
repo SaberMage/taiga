@@ -77,6 +77,9 @@ is not in the **v1 data folder**.
 **Card view** — the view that shows the **anime list** as a grid of cards. Each card has a
 **poster**, the progress, and a summary.
 
+**History** — the episodes that the user watched, with the time. The application reads the v1
+history and does not change it. It keeps its own items in the state file.
+
 **Poster** — the cover image of an **anime**.
 
 **Feed** — an RSS list of torrents. The **source feed** (TokyoTosho for Reavo) has the new

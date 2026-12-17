@@ -312,3 +312,18 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-TORRENTS-PAGE"
 title = "The Torrents page reads the source feed or the search feed, shows the items with the result of the filters, and the user checks the items to download"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-HISTORY-V1"
+title = "The application reads the watched episodes of the v1 history, and skips an item with a time that is not valid"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-HISTORY-OWN"
+title = "Each list update that increases the watched episodes adds a history item, and the state file keeps the items"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-HISTORY-PAGE"
+title = "The History page shows the queue and the watched episodes, the newest first, and the user can remove an item that the application recorded"
+required_stages = ["doc", "impl", "unit"]

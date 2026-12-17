@@ -4,12 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use chrono::{Local, NaiveDateTime, TimeZone};
 use roxmltree::{Document, Node};
 
 use crate::feed::{self, filter::Archive};
 use crate::{
     AiringStatus, Anime, AnimeType, Behavior, Data, FuzzyDate, ListEntry, ListStatus, Rating,
-    Service, TitleLanguage,
+    Service, TitleLanguage, Watched,
 };
 
 /// The data folder: `TAIGA_DATA`, or the folder of the installed Taiga v1.
@@ -110,7 +111,41 @@ pub fn load(dir: &Path) -> Result<Data, String> {
         .map(|entry| (entry.anime_id, entry))
         .collect();
 
+    let history = dir
+        .join("user")
+        .join(format!("{username}@{service_name}"))
+        .join("history.xml");
+    // The history is not necessary. Without a file that is correct, it is empty.
+    if let Ok(text) = fs::read_to_string(history) {
+        data.v1_history = read_history(&clean(&text));
+    }
+
     Ok(data)
+}
+
+// [impl->REQ-HISTORY-V1] [impl->REQ-HAZARD-V1-READONLY]
+/// Reads `history/items`. The time is local time, `YYYY-MM-DD hh:mm:ss`. An item with a time that
+/// is not valid is skipped.
+fn read_history(text: &str) -> Vec<Watched> {
+    let Ok(document) = Document::parse(text) else {
+        return Vec::new();
+    };
+    let items = child(document.root_element(), "items");
+    items
+        .into_iter()
+        .flat_map(|n| n.children())
+        .filter(|n| n.has_tag_name("item"))
+        .filter_map(|item| {
+            let time =
+                NaiveDateTime::parse_from_str(attribute(Some(item), "time"), "%Y-%m-%d %H:%M:%S")
+                    .ok()?;
+            Some(Watched {
+                anime_id: attribute(Some(item), "anime_id").parse().ok()?,
+                episode: attribute(Some(item), "episode").parse().ok()?,
+                time: Local.from_local_datetime(&time).earliest()?.timestamp(),
+            })
+        })
+        .collect()
 }
 
 /// Reads the AniList access token. The caller must not save it or show it.
@@ -292,6 +327,7 @@ mod tests {
             ("db/anime.xml", dir.path().join("db/anime.xml")),
             ("user/anime.xml", user_dir.join("anime.xml")),
             ("feed/history.xml", dir.path().join("feed/history.xml")),
+            ("user/history.xml", user_dir.join("history.xml")),
         ] {
             fs::copy(format!("{FIXTURE}/{from}"), to).unwrap();
         }
@@ -402,6 +438,29 @@ mod tests {
             clean("a&#03;b&#x1F;c&#10;d&#233;e&#x;f&#"),
             "abc&#10;d&#233;e&#x;f&#"
         );
+    }
+
+    // [unit->REQ-HISTORY-V1]
+    #[test]
+    fn reads_the_history_and_skips_a_time_that_is_not_valid() {
+        let data = load(data_folder().path()).unwrap();
+        let local = |w: &Watched| {
+            let time = Local.timestamp_opt(w.time, 0).unwrap();
+            (
+                w.anime_id,
+                w.episode,
+                time.format("%Y-%m-%d %H:%M:%S").to_string(),
+            )
+        };
+        let items: Vec<_> = data.v1_history.iter().map(local).collect();
+        assert_eq!(
+            items,
+            [
+                (5114, 63, "2023-03-03 21:30:00".to_owned()),
+                (5114, 64, "2023-03-04 22:00:15".to_owned()),
+            ]
+        );
+        assert!(read_history("not xml").is_empty());
     }
 
     #[test]
