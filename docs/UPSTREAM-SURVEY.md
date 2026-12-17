@@ -27,10 +27,10 @@ a rule before you write the rule in Rust. The terms are in `CONTEXT.md`.
 | Anime details and entry editor | `gui/media/` | M2, only the entry editor |
 | Search and seasons | `gui/search/`, `sync/` | M3, only AniList |
 | Service synchronization and queue | `sync/` | M2, only AniList |
-| Playback detection | `track/`, `deps/anisthesia` | Later |
+| Playback detection | `track/`, `deps/anisthesia` | M6 |
 | Library view | `gui/library/`, `gui/models/library_model.cpp`, `track/scanner.cpp` | M1, without rename, delete, and move |
 | Recognition of file names | `track/recognition*`, `deps/anitomy` | M1 |
-| History, sharing, export, and settings | `gui/history/`, `share/`, `gui/list/`, `gui/settings/` | Later |
+| History, sharing, export, and settings | `gui/history/`, `share/`, `gui/list/`, `gui/settings/` | M9: history only (planned) |
 | Torrents | Placeholder in v2, complete in v1 | M8: v1 feeds, filters, archive, qBittorrent mode 2 |
 
 ## Data model
