@@ -44,6 +44,9 @@ pub enum Mode {
     UpNext(i32),
     /// "Up next", with "Resume episode n" in the centre.
     Resume(i32),
+    /// The episode is watched, but the next episode is not in the library. The splash shows
+    /// "Ready to watch", or "Episode n is on Nyaa" when the search feed has the next episode.
+    NextMissing(i32),
     /// The last episode of the anime is watched.
     Finished,
     ReadyToWatch,
@@ -74,7 +77,7 @@ pub fn mode(playing: &Playing, data: &Data, ended: i64, next_in_library: bool) -
     } else if next_in_library {
         Mode::UpNext(number)
     } else {
-        Mode::ReadyToWatch
+        Mode::NextMissing(number)
     }
 }
 
@@ -146,7 +149,7 @@ mod tests {
         // Watched, and the next episode is in the library.
         assert_eq!(mode(&fifth, &data(5), end, true), Mode::UpNext(5));
         // Not in the library.
-        assert_eq!(mode(&fifth, &data(5), end, false), Mode::ReadyToWatch);
+        assert_eq!(mode(&fifth, &data(5), end, false), Mode::NextMissing(5));
         // Not watched.
         assert_eq!(mode(&fifth, &data(4), end, true), Mode::Resume(5));
         // The last episode.

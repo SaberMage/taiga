@@ -16,4 +16,18 @@ Start Taiga from `target\release\taiga-rs.exe`. Only one Taiga can be open at a 
 
 ## M8: Torrents
 
-The items come when M8 is done.
+The Torrents page shows in the sidebar under "Files". It uses the torrent settings and the
+filters of Taiga v1. The application never changes the v1 files.
+
+1. Open the Torrents page. Click "Check new torrents". The new torrents of TokyoTosho must show.
+   The anime that are not in your list must not show. Your filters must check the items that you
+   want, and the "Filter" column must name the filter.
+2. Right-click an anime in the list and select "Search Nyaa.si". The Torrents page must open with
+   the Nyaa results for that anime.
+3. **Only if you agree to a real download:** check one item and click "Download (1)".
+   qBittorrent must open with the torrent, and the save folder must be the folder of the anime in
+   your library. Search again: the item must now show as "Archive".
+4. Watch an episode for 3 minutes or more in full screen when the next episode is not in your
+   library, but is on Nyaa. Close the player. The splash must show "Episode n is on Nyaa:
+   Download" after one or two seconds. **Only if you agree to a real download**, push Enter:
+   qBittorrent must open with that episode.

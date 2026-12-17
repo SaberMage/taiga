@@ -279,6 +279,11 @@ title = "In Finished, the follow-up splash takes a score and notes, and saves th
 required_stages = ["doc", "impl", "unit"]
 
 [[requirements]]
+id = "REQ-SPLASH-NYAA"
+title = "When the next episode is not in the library, the follow-up splash searches Nyaa, and shows Episode n is on Nyaa: Download when the filters let an item of that episode through"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]

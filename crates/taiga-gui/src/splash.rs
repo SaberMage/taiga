@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use taiga_core::feed;
 use taiga_core::folders::{self, Item};
 use taiga_core::playing::Playing;
 use taiga_core::splash::{self, Mode, Stage};
@@ -42,6 +43,10 @@ pub struct Splash {
     pub mode: Mode,
     /// The splash window reads it. `App::logic` writes it.
     pub view: Arc<Mutex<View>>,
+    /// In "Next missing": the anime and the episode that the search feed must have.
+    pub nyaa_wanted: Option<(i32, i32)>,
+    /// The item of the next episode that the search feed has.
+    pub nyaa: Option<feed::Item>,
 }
 
 /// What a part of the splash does.
@@ -51,6 +56,8 @@ pub enum Choice {
     /// "All unwatched anime": the splash changes to "Ready to watch".
     Unwatched,
     Desktop,
+    /// Sends the item of the next episode to qBittorrent, and closes the splash.
+    Download(Box<feed::Item>),
     /// Saves the score and the notes of "Finished". Then the splash changes to "Ready to watch",
     /// or it closes when `desktop` is true.
     Save {
@@ -381,8 +388,14 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
         reduce_motion: app.reduce_motion,
         ..Default::default()
     };
+    let nyaa = match mode {
+        Mode::NextMissing(_) => app.splash.nyaa.clone(),
+        _ => None,
+    };
     match mode {
-        Mode::UpNext(number) => {
+        Mode::UpNext(number) | Mode::NextMissing(number)
+            if matches!(mode, Mode::UpNext(_)) || nyaa.is_some() =>
+        {
             view.heading = "Up next".into();
             if let Some(item) = file(number) {
                 view.tiles.push(Tile {
@@ -391,12 +404,19 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     choice: Choice::Play(item),
                 });
             }
+            view.focus = view.tiles.len();
             if let Some(item) = folders::next_file(data, &app.roots, id).cloned() {
-                view.focus = view.tiles.len();
                 view.tiles.push(Tile {
                     label: format!("Episode {}", number + 1),
                     poster,
                     choice: Choice::Play(item),
+                });
+            } else if let Some(item) = nyaa {
+                // [impl->REQ-SPLASH-NYAA]
+                view.tiles.push(Tile {
+                    label: format!("Episode {} is on Nyaa: Download", number + 1),
+                    poster,
+                    choice: Choice::Download(Box::new(item)),
                 });
             }
             view.tiles.push(unwatched);
@@ -424,7 +444,11 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                 saving: None,
             });
         }
-        Mode::Finished | Mode::ReadyToWatch | Mode::None => {
+        Mode::Finished
+        | Mode::ReadyToWatch
+        | Mode::NextMissing(_)
+        | Mode::UpNext(_)
+        | Mode::None => {
             let title = data.anime.get(&id).map(|a| data.title(a));
             view.heading = match (mode, title) {
                 (Mode::Finished, Some(title)) => format!("Finished: {title}"),
@@ -647,11 +671,51 @@ impl App {
             splash::mode(played, &self.data, now, next)
         });
         self.splash.mode = mode;
+        self.splash.nyaa = None;
+        self.splash.nyaa_wanted = None;
         if mode == Mode::None {
             self.splash.stage = Stage::Idle;
             return;
         }
         self.set_splash_view(mode);
+        self.search_next_episode();
+    }
+
+    // [impl->REQ-SPLASH-NYAA]
+    /// In "Next missing", reads the search feed for the anime. The Torrents page reads it.
+    fn search_next_episode(&mut self) {
+        let (Mode::NextMissing(number), Some(page), Some(played)) =
+            (self.splash.mode, &mut self.torrents, &self.splash.played)
+        else {
+            return;
+        };
+        let id = played.found.anime_id;
+        let Some(anime) = self.data.anime.get(&id) else {
+            return;
+        };
+        page.search(self.data.title(anime));
+        self.splash.nyaa_wanted = Some((id, number + 1));
+    }
+
+    // [impl->REQ-SPLASH-NYAA]
+    /// The Torrents page read a feed. When it has the next episode, the splash shows it.
+    pub fn splash_feed_read(&mut self, ctx: &egui::Context) {
+        let (Some((id, episode)), Some(page)) = (self.splash.nyaa_wanted.take(), &self.torrents)
+        else {
+            return;
+        };
+        if self.splash.stage != Stage::Shown || self.splash.mode != Mode::NextMissing(episode - 1) {
+            return;
+        }
+        let Some(i) = feed::find_episode(&page.items, &page.states, id, episode) else {
+            return;
+        };
+        self.splash.nyaa = Some(page.items[i].clone());
+        self.set_splash_view(self.splash.mode);
+        // The splash is already on the screen: no black time.
+        let mut view = self.splash.view.lock().unwrap();
+        view.shown = Instant::now().checked_sub(Duration::from_secs_f32(BLACK));
+        ctx.request_repaint_of(egui::ViewportId::from_hash_of(TITLE));
     }
 
     fn set_splash_view(&mut self, mode: Mode) {
@@ -694,6 +758,13 @@ impl App {
                 view.shown = Instant::now().checked_sub(Duration::from_secs_f32(BLACK));
             }
             Choice::Desktop => self.splash.stage = Stage::Idle,
+            // [impl->REQ-SPLASH-NYAA]
+            Choice::Download(item) => {
+                self.splash.stage = Stage::Idle;
+                if let Some(page) = &mut self.torrents {
+                    page.send(*item);
+                }
+            }
         }
     }
 }
@@ -785,6 +856,86 @@ mod tests {
         app.splash_step(Some(false), now);
         app.splash_step(None, end);
         assert_eq!(app.splash.stage, Stage::Idle);
+    }
+
+    // [unit->REQ-SPLASH-NYAA]
+    #[test]
+    fn the_splash_offers_the_next_episode_from_nyaa() {
+        use std::ffi::OsString;
+        use std::path::Path;
+        type Launched = Arc<Mutex<Vec<Vec<OsString>>>>;
+
+        let (dir, _, mut harness) = editable(Page::List);
+        let app = harness.state_mut();
+        // Episode 3 is watched, and the library has no episode 4.
+        Arc::make_mut(&mut app.data)
+            .entries
+            .get_mut(&1)
+            .unwrap()
+            .watched_episodes = 3;
+        let rss = r#"<rss><channel>
+            <item><title>[SubsPlease] Alpha - 01-03 (1080p) [Batch]</title><link>https://nyaa.si/download/1.torrent</link></item>
+            <item><title>[SubsPlease] Alpha - 04 (1080p) [ABCD1234].mkv</title><link>https://nyaa.si/download/2.torrent</link></item>
+        </channel></rss>"#;
+        let fetch = move |url: &str| match url.ends_with(".torrent") {
+            true => Ok(b"d4:infoe".to_vec()),
+            false => Ok(rss.as_bytes().to_vec()),
+        };
+        let launched = Launched::default();
+        let log = launched.clone();
+        let launch = move |_: &Path, arguments: &[OsString]| {
+            log.lock().unwrap().push(arguments.to_vec());
+            Ok(())
+        };
+        let settings = taiga_core::feed::Settings {
+            application: "qbittorrent.exe".into(),
+            ..Default::default()
+        };
+        app.torrents = Some(crate::torrents::TorrentsPage::new(
+            settings,
+            Default::default(),
+            &dir.path().join("feed"),
+            Arc::new(fetch),
+            Arc::new(launch),
+        ));
+        let now = 1_000_000;
+        app.media_changed(&[alpha(3)], now);
+        app.splash_step(Some(true), now);
+        app.media_changed(&[], now + MIN_SECONDS);
+        app.splash_step(None, now + MIN_SECONDS);
+        assert_eq!(app.splash.mode, Mode::NextMissing(3));
+
+        let wait = |harness: &mut egui_kittest::Harness<'static, crate::app::App>| {
+            for _ in 0..200 {
+                harness.run_steps(2);
+                if !harness.state().torrents.as_ref().unwrap().busy() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the Torrents page stays busy");
+        };
+        wait(&mut harness);
+        let choice = {
+            let view = harness.state().splash.view.lock().unwrap();
+            let labels: Vec<&str> = view.tiles.iter().map(|t| t.label.as_str()).collect();
+            assert_eq!(
+                labels,
+                [
+                    "⏪ Replay episode 3",
+                    "Episode 4 is on Nyaa: Download",
+                    "➡ All unwatched anime"
+                ]
+            );
+            assert_eq!(view.focus, 1);
+            view.tiles[1].choice.clone()
+        };
+        harness.state_mut().splash_choice(choice);
+        assert_eq!(harness.state().splash.stage, Stage::Idle);
+        wait(&mut harness);
+        let launched = launched.lock().unwrap();
+        assert_eq!(launched.len(), 1);
+        assert!(launched[0][1].to_string_lossy().ends_with(".torrent"));
     }
 
     fn tile(label: &str, choice: Choice) -> Tile {

@@ -43,6 +43,8 @@ pub struct TorrentsPage {
     /// A feed to read at the next frame: the URL and the heading.
     wanted: Option<(String, String)>,
     download: Option<Receiver<Downloaded>>,
+    /// Items to download at the next frame.
+    queued: Vec<Item>,
 }
 
 impl TorrentsPage {
@@ -73,11 +75,15 @@ impl TorrentsPage {
             request: None,
             wanted: None,
             download: None,
+            queued: Vec::new(),
         }
     }
 
     pub fn busy(&self) -> bool {
-        self.request.is_some() || self.wanted.is_some() || self.download.is_some()
+        self.request.is_some()
+            || self.wanted.is_some()
+            || self.download.is_some()
+            || !self.queued.is_empty()
     }
 
     /// The number of rows that the table shows.
@@ -108,6 +114,11 @@ impl TorrentsPage {
         let url = feed::search_url(&self.settings.search, title);
         self.wanted = Some((url, format!("Search: {title}")));
     }
+
+    /// Downloads an item at the next frame.
+    pub fn send(&mut self, item: Item) {
+        self.queued.push(item);
+    }
 }
 
 fn hidden(state: &State) -> bool {
@@ -117,6 +128,14 @@ fn hidden(state: &State) -> bool {
 impl App {
     // [impl->REQ-TORRENTS-PAGE]
     pub fn receive_torrents(&mut self, ctx: &egui::Context) {
+        let queued = self
+            .torrents
+            .as_mut()
+            .map(|p| std::mem::take(&mut p.queued));
+        if let Some(items) = queued.filter(|q| !q.is_empty()) {
+            self.download(items, ctx);
+        }
+        let mut read = false;
         let Some(page) = &mut self.torrents else {
             return;
         };
@@ -148,6 +167,7 @@ impl App {
                         .collect();
                     page.items = items;
                     self.message.clear();
+                    read = true;
                 }
                 Err(error) => self.message = error,
             }
@@ -172,17 +192,33 @@ impl App {
                 (None, Ok(())) => format!("Sent {} torrents to qBittorrent.", done.len()),
             };
         }
+        if read {
+            self.splash_feed_read(ctx);
+        }
     }
 
     // [impl->REQ-TORRENT-DOWNLOAD]
     /// Sends the checked items to qBittorrent in the background.
     fn download_checked(&mut self, ctx: &egui::Context) {
+        let Some(page) = &self.torrents else {
+            return;
+        };
+        let items = (page.items.iter().zip(&page.checked))
+            .filter(|(_, c)| **c)
+            .map(|(item, _)| item.clone())
+            .collect();
+        self.download(items, ctx);
+    }
+
+    // [impl->REQ-TORRENT-DOWNLOAD]
+    /// Sends items to qBittorrent in the background.
+    fn download(&mut self, items: Vec<Item>, ctx: &egui::Context) {
         let Some(page) = &mut self.torrents else {
             return;
         };
         let mut plans = Vec::new();
         let mut errors = Vec::new();
-        for (item, _) in page.items.iter().zip(&page.checked).filter(|(_, c)| **c) {
+        for item in &items {
             let title = match self.data.anime.get(&item.anime_id) {
                 Some(anime) => self.data.title(anime).to_owned(),
                 None => item.anime_title.clone(),

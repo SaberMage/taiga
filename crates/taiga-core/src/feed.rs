@@ -255,6 +255,30 @@ pub fn search_url(template: &str, title: &str) -> String {
     template.replace("%title%", &crate::format::url_encode(title))
 }
 
+// [impl->REQ-SPLASH-NYAA]
+/// The item of one episode of an anime, as `filter::apply` gave `states`. A selected item comes
+/// before an item that no filter selects. A discarded item and a batch do not count.
+pub fn find_episode(
+    items: &[Item],
+    states: &[filter::State],
+    anime_id: i32,
+    episode: i32,
+) -> Option<usize> {
+    let find = |selected: bool| {
+        (0..items.len()).find(|&i| {
+            let state = states.get(i).cloned().unwrap_or_default();
+            items[i].anime_id == anime_id
+                && items[i].episodes == Some((episode, episode))
+                && match state {
+                    filter::State::Selected(_) => true,
+                    filter::State::None => !selected,
+                    filter::State::Discarded(..) => false,
+                }
+        })
+    };
+    find(true).or_else(|| find(false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +370,84 @@ mod tests {
             search_url(template, "Frieren: Beyond"),
             "https://nyaa.si/?page=rss&c=1_2&f=0&q=Frieren%3A%20Beyond"
         );
+    }
+
+    // [unit->REQ-SPLASH-NYAA]
+    #[test]
+    fn finds_the_item_of_the_next_episode() {
+        use filter::{Discard, State};
+        let item = |title: &str, anime_id| {
+            let mut item = Item {
+                title: title.into(),
+                ..Item::default()
+            };
+            parse_title(&mut item);
+            item.anime_id = anime_id;
+            item
+        };
+        let items = [
+            item("[A] Alpha - 01-12 (1080p)", 1),
+            item("[B] Alpha - 04 (720p)", 1),
+            item("[C] Alpha - 04 (1080p)", 1),
+            item("[D] Alpha - 04 (480p)", 1),
+            item("[E] Beta - 04 (1080p)", 2),
+        ];
+        let discarded = State::Discarded("x".into(), Discard::Default);
+        let states = [
+            State::Selected("all".into()),
+            State::None,
+            State::Selected("1080p".into()),
+            discarded.clone(),
+            State::Selected("1080p".into()),
+        ];
+        assert_eq!(find_episode(&items, &states, 1, 4), Some(2));
+        let none = [
+            State::None,
+            State::None,
+            discarded.clone(),
+            discarded,
+            State::None,
+        ];
+        assert_eq!(find_episode(&items, &none, 1, 4), Some(1));
+        assert_eq!(find_episode(&items, &states, 1, 5), None);
+        assert_eq!(find_episode(&items, &states, 3, 4), None);
+    }
+
+    /// Reads the real feeds with the v1 settings, list, and filters, and prints the result. It
+    /// reads the v1 data folder and never writes to it. It downloads no torrent.
+    /// Run it by hand: `cargo test -p taiga-core live_feeds -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the data of an installed Taiga v1 and a connection to the feeds"]
+    fn live_feeds() {
+        let dir = crate::v1::default_dir().unwrap();
+        let data = crate::v1::load(&dir).unwrap();
+        let settings = crate::v1::torrent_settings(&dir).unwrap();
+        let archive = crate::v1::feed_archive(&dir).unwrap_or_default();
+        let recognizer = Recognizer::new(&data);
+        let title = data
+            .entries
+            .values()
+            .find(|e| e.status == crate::ListStatus::Watching)
+            .and_then(|e| data.anime.get(&e.anime_id))
+            .map(|a| data.title(a).to_owned())
+            .unwrap();
+        for url in [
+            settings.source.clone(),
+            search_url(&settings.search, &title),
+        ] {
+            let mut items = parse(&String::from_utf8_lossy(&fetch(&url).unwrap())).unwrap();
+            recognize(&mut items, &recognizer);
+            let states = filter::apply(&settings.filters, &items, &data, &archive);
+            let known = items.iter().filter(|i| i.anime_id > 0).count();
+            let selected = states
+                .iter()
+                .filter(|s| matches!(s, filter::State::Selected(_)))
+                .count();
+            println!(
+                "{url}: {} items, {known} known, {selected} selected",
+                items.len()
+            );
+            assert!(!items.is_empty(), "{url}");
+        }
     }
 }

@@ -79,6 +79,18 @@ is not in the **v1 data folder**.
 
 **Poster** — the cover image of an **anime**.
 
+**Feed** — an RSS list of torrents. The **source feed** (TokyoTosho for Reavo) has the new
+torrents. The **search feed** (Nyaa) has the torrents for one anime title.
+
+**Filter** — a v1 rule that discards, selects, or prefers the **feed** items that agree with its
+conditions. The application reads the filters from the v1 settings and does not change them.
+
+**Torrent archive** — the titles of the torrents that the user downloaded before. An item in the
+archive is not new. The application reads the v1 archive and keeps its own in its state folder.
+
+**Torrents page** — the page that reads a **feed**, applies the **filters**, and sends the checked
+items to qBittorrent with the folder of the anime in the **library folder**.
+
 **Upstream** — the C++/Qt application in `erengy/taiga`. **v1** is its released line. **v2** is its
 Qt rewrite.
 
