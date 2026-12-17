@@ -23,7 +23,7 @@ a rule before you write the rule in Rust. The terms are in `CONTEXT.md`.
 | Card view | `gui/common/anime_list_item_delegate_cards.cpp` | M1 |
 | Sort, secondary sort, and filters | `gui/models/anime_list_proxy_model.cpp` | M1 |
 | v1 data reader | `compat/` | M1, read only |
-| Posters | `gui/utils/image_provider.cpp` | M1, without a disk cache |
+| Posters | `gui/utils/image_provider.cpp` | M1. M11: disk cache for the posters from the web |
 | Anime details and entry editor | `gui/media/` | M2, only the entry editor |
 | Search and seasons | `gui/search/`, `sync/` | M3, only AniList |
 | Service synchronization and queue | `sync/` | M2, only AniList |

@@ -75,6 +75,8 @@ pub struct App {
     applied: Option<(Filter, Sort)>,
     pub today: FuzzyDate,
     pub posters: HashSet<i32>,
+    /// The folder of the posters from the web. `None` without a state folder.
+    pub poster_cache: Option<PathBuf>,
     pub selected_anime: Option<i32>,
     pub roots: Vec<Item>,
     /// The episodes in the library folders, for each anime.
@@ -136,6 +138,7 @@ impl App {
             applied: None,
             today: FuzzyDate::today_in_japan(),
             posters,
+            poster_cache: None,
             selected_anime: None,
             roots: Vec::new(),
             available: HashMap::new(),

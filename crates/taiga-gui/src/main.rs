@@ -111,6 +111,7 @@ fn main() -> eframe::Result {
                     app.sync = sync;
                     app.torrents = torrents;
                     if app.sync.is_some() {
+                        app.poster_cache = eframe::storage_dir(APP_ID).map(|f| f.join("posters"));
                         let source = std::sync::Arc::new(taiga_core::anilist::search);
                         app.search = Some(search::SearchPage::new(source));
                     }

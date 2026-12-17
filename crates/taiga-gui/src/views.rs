@@ -371,13 +371,16 @@ fn file_uri(path: &std::path::Path) -> String {
     format!("file:///{}", path.trim_start_matches('/'))
 }
 
-// ponytail: egui keeps each poster in memory, and posters from the web load again in each session.
-// Add a disk cache and `forget_image` when the memory for a large list is a problem.
+// ponytail: egui keeps each poster in memory. Use `forget_image` when the memory for a large list
+// is a problem.
 pub fn paint_poster(app: &App, ui: &Ui, anime: &Anime, rect: Rect) {
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
     let Some(uri) = poster_uri(app, anime) else {
         return;
     };
+    if let Some(path) = cached_poster(app, anime).filter(|_| uri.starts_with("https://")) {
+        save_poster(ui.ctx(), &uri, &path);
+    }
     match cover(ui, uri, rect.size()) {
         Some(Ok((texture, uv))) => {
             ui.painter().image(texture, rect, uv, Color32::WHITE);
@@ -390,10 +393,12 @@ pub fn paint_poster(app: &App, ui: &Ui, anime: &Anime, rect: Rect) {
     }
 }
 
-/// The poster file, else the poster address, of the anime.
+/// The poster file of v1, else the poster file in the cache, else the poster address.
 pub fn poster_uri(app: &App, anime: &Anime) -> Option<String> {
     if app.posters.contains(&anime.id) {
         let path = app.data.poster_dir.join(format!("{}.jpg", anime.id));
+        Some(file_uri(&path))
+    } else if let Some(path) = cached_poster(app, anime).filter(|p| p.exists()) {
         Some(file_uri(&path))
     } else {
         anime
@@ -401,6 +406,33 @@ pub fn poster_uri(app: &App, anime: &Anime) -> Option<String> {
             .starts_with("https://")
             .then(|| anime.image_url.clone())
     }
+}
+
+// ponytail: one file check for each poster from the web in each frame, and a new cover address
+// does not replace the file. Keep a set of the files and the address if this becomes a problem.
+// [impl->REQ-POSTER-CACHE]
+/// The cache file of the poster from the web: `<id>.<extension of the address>`.
+fn cached_poster(app: &App, anime: &Anime) -> Option<PathBuf> {
+    let extension = anime.image_url.rsplit_once('.')?.1;
+    let valid = matches!(extension, "jpg" | "jpeg" | "png" | "webp" | "gif");
+    let folder = app.poster_cache.as_ref().filter(|_| valid)?;
+    Some(folder.join(format!("{}.{extension}", anime.id)))
+}
+
+/// Writes the poster that egui loaded from the web. A failure only means no cache.
+fn save_poster(ctx: &egui::Context, uri: &str, path: &std::path::Path) {
+    if path.exists() {
+        return;
+    }
+    let Ok(egui::load::BytesPoll::Ready { bytes, .. }) = ctx.try_load_bytes(uri) else {
+        return;
+    };
+    let temporary = path.with_extension("tmp");
+    let _ = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&temporary, &*bytes))
+        .and_then(|()| std::fs::rename(&temporary, path));
 }
 
 /// The texture of an image, and the part of it that fills `size`: the two sides that are too
@@ -525,6 +557,7 @@ pub fn library(app: &mut App, ui: &mut Ui) {
 pub mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use egui_kittest::{Harness, kittest::Queryable};
     use taiga_core::{Data, ListEntry, Rating, Service, recognition::Recognizer};
@@ -796,6 +829,32 @@ pub mod tests {
             let image = harness.render().unwrap();
             image.save(out.join(format!("{name}.png"))).unwrap();
         }
+    }
+
+    // [unit->REQ-POSTER-CACHE]
+    #[test]
+    fn a_poster_from_the_web_goes_to_the_cache() {
+        let (dir, _, mut harness) = harness(Page::Cards);
+        let url = "https://example.invalid/cover/1.jpg";
+        let cache = dir.path().join("posters");
+        let app = harness.state_mut();
+        app.poster_cache = Some(cache.clone());
+        Arc::make_mut(&mut app.data)
+            .anime
+            .get_mut(&1)
+            .unwrap()
+            .image_url = url.into();
+        // egui gives these bytes for the address, so the test uses no network.
+        harness.ctx.include_bytes(url, b"poster".as_slice());
+        let anime = harness.state().data.anime[&1].clone();
+        assert_eq!(poster_uri(harness.state(), &anime).unwrap(), url);
+        harness.run();
+        assert_eq!(std::fs::read(cache.join("1.jpg")).unwrap(), b"poster");
+        let uri = poster_uri(harness.state(), &anime).unwrap();
+        assert_eq!(uri, file_uri(&cache.join("1.jpg")));
+        // Without a cache folder, nothing is written.
+        harness.state_mut().poster_cache = None;
+        assert_eq!(poster_uri(harness.state(), &anime).unwrap(), url);
     }
 
     // [unit->REQ-VIEW-CARDS]

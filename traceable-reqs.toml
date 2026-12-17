@@ -332,3 +332,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-STATS"
 title = "The Statistics page shows the anime count, the episodes, the time spent watching, the time to complete, the mean score, the deviation, and the score distribution as v1 calculates them"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-POSTER-CACHE"
+title = "A poster from the web goes to the posters folder in the state folder, and the next session loads it from that file"
+required_stages = ["doc", "impl", "unit"]

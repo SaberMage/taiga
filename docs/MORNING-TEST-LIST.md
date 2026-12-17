@@ -49,3 +49,9 @@ The History page shows in the sidebar under "Now Playing".
 1. Open the Statistics page in the sidebar. Compare the values with the Statistics dialog of
    Taiga v1. The anime count, the episodes, and the mean score must be the
    same, if the list did not change after the last use of Taiga v1.
+
+## M11: Poster cache
+
+1. Open the card view of an anime that you added after the last use of Taiga v1. Its poster must
+   show. The folder `%APPDATA%\taiga-rs\data\posters` must now have a file for it.
+2. Close Taiga, disconnect from the network, and start Taiga again. The poster must still show.
