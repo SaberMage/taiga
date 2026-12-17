@@ -154,16 +154,19 @@ pub fn anime_url(service: Service, id: i32) -> String {
 /// The search page of nyaa.si for a title, in the category "Anime - English-translated". Source:
 /// upstream v1 `res/menu.xml`.
 pub fn nyaa_url(title: &str) -> String {
-    let query: String = title
-        .bytes()
+    format!("https://nyaa.si/?f=0&c=1_2&q={}", url_encode(title))
+}
+
+/// Percent-encodes all bytes but the unreserved characters of RFC 3986.
+pub fn url_encode(text: &str) -> String {
+    text.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                 (b as char).to_string()
             }
             _ => format!("%{b:02X}"),
         })
-        .collect();
-    format!("https://nyaa.si/?f=0&c=1_2&q={query}")
+        .collect()
 }
 
 /// The time between two Unix times, for example `3 days ago`.

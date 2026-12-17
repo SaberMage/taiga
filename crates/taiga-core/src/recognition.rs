@@ -103,43 +103,8 @@ impl Recognizer {
                 });
             }
         }
-
-        let mut title = find(&elements, ElementKind::Title)
-            .unwrap_or_default()
-            .to_owned();
-        let numbers: Vec<&str> = elements
-            .iter()
-            .filter(|e| e.kind == ElementKind::Episode)
-            .map(|e| e.value.as_str())
-            .collect();
-        let mut episodes = numbers
-            .first()
-            .zip(numbers.last())
-            .map(|(first, last)| (leading_number(first), leading_number(last)));
-        // An episode such as 7.5 is usually a recap or a special, not an episode of the series.
-        if let Some(number) = numbers.first().filter(|n| n.contains('.'))
-            && !title.is_empty()
-        {
-            title = format!("{title} Episode {number}");
-            episodes = None;
-        }
-
-        const EXTRAS: [&str; 8] = [
-            "op", "opening", "ncop", "ed", "ending", "nced", "preview", "pv",
-        ];
-        Parsed {
-            title,
-            season: find(&elements, ElementKind::Season).map_or(0, leading_number),
-            episodes,
-            is_video: is_video(path),
-            // Season 0 contains the specials. They are not episodes of the series.
-            is_extra: find(&elements, ElementKind::Season).is_some_and(|s| s.parse() == Ok(0))
-                || elements.iter().any(|e| {
-                    e.kind == ElementKind::Type && EXTRAS.contains(&e.value.to_lowercase().as_str())
-                }),
-        }
+        parse_elements(&elements, is_video(path))
     }
-
     // [impl->REQ-FILE-RECOGNITION]
     /// Finds the anime. The episode numbers change if the episode belongs to a sequel.
     pub fn identify(&self, parsed: &Parsed) -> Match {
@@ -231,7 +196,45 @@ impl Recognizer {
     }
 }
 
-fn find(elements: &[Element], kind: ElementKind) -> Option<&str> {
+/// The `Parsed` of the elements of a name.
+pub(crate) fn parse_elements(elements: &[Element], is_video: bool) -> Parsed {
+    let mut title = find(elements, ElementKind::Title)
+        .unwrap_or_default()
+        .to_owned();
+    let numbers: Vec<&str> = elements
+        .iter()
+        .filter(|e| e.kind == ElementKind::Episode)
+        .map(|e| e.value.as_str())
+        .collect();
+    let mut episodes = numbers
+        .first()
+        .zip(numbers.last())
+        .map(|(first, last)| (leading_number(first), leading_number(last)));
+    // An episode such as 7.5 is usually a recap or a special, not an episode of the series.
+    if let Some(number) = numbers.first().filter(|n| n.contains('.'))
+        && !title.is_empty()
+    {
+        title = format!("{title} Episode {number}");
+        episodes = None;
+    }
+
+    const EXTRAS: [&str; 8] = [
+        "op", "opening", "ncop", "ed", "ending", "nced", "preview", "pv",
+    ];
+    Parsed {
+        title,
+        season: find(elements, ElementKind::Season).map_or(0, leading_number),
+        episodes,
+        is_video,
+        // Season 0 contains the specials. They are not episodes of the series.
+        is_extra: find(elements, ElementKind::Season).is_some_and(|s| s.parse() == Ok(0))
+            || elements.iter().any(|e| {
+                e.kind == ElementKind::Type && EXTRAS.contains(&e.value.to_lowercase().as_str())
+            }),
+    }
+}
+
+pub(crate) fn find(elements: &[Element], kind: ElementKind) -> Option<&str> {
     elements
         .iter()
         .find(|e| e.kind == kind)

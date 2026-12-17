@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use roxmltree::{Document, Node};
 
+use crate::feed::{self, filter::Archive};
 use crate::{
     AiringStatus, Anime, AnimeType, Behavior, Data, FuzzyDate, ListEntry, ListStatus, Rating,
     Service, TitleLanguage,
@@ -121,6 +122,25 @@ pub fn anilist_token(dir: &Path) -> Result<String, String> {
         "" => Err("There is no AniList authorization. Authorize the account in Taiga v1.".into()),
         token => Ok(token.into()),
     }
+}
+
+// [impl->REQ-FEED-FILTER] [impl->REQ-HAZARD-V1-READONLY]
+/// Reads the torrent settings and filters. Without the `rss` element, the v1 defaults apply.
+pub fn torrent_settings(dir: &Path) -> Result<feed::Settings, String> {
+    let settings = read(&dir.join("settings.xml"))?;
+    let settings = parse(&settings, "settings.xml")?;
+    let torrent = child(settings.root_element(), "rss").and_then(|n| child(n, "torrent"));
+    Ok(torrent.map(feed::read_settings).unwrap_or_default())
+}
+
+// [impl->REQ-FEED-ARCHIVE] [impl->REQ-HAZARD-V1-READONLY]
+/// Reads the archive of the downloaded torrents, `feed/history.xml`. Without the file, it is empty.
+pub fn feed_archive(dir: &Path) -> Result<Archive, String> {
+    let path = dir.join("feed").join("history.xml");
+    if !path.exists() {
+        return Ok(Archive::default());
+    }
+    Archive::parse(&read(&path)?)
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -266,10 +286,12 @@ mod tests {
         let user_dir = dir.path().join("user").join(format!("{user}@myanimelist"));
         fs::create_dir_all(&user_dir).unwrap();
         fs::create_dir_all(dir.path().join("db")).unwrap();
+        fs::create_dir_all(dir.path().join("feed")).unwrap();
         fs::write(dir.path().join("settings.xml"), &settings).unwrap();
         for (from, to) in [
             ("db/anime.xml", dir.path().join("db/anime.xml")),
             ("user/anime.xml", user_dir.join("anime.xml")),
+            ("feed/history.xml", dir.path().join("feed/history.xml")),
         ] {
             fs::copy(format!("{FIXTURE}/{from}"), to).unwrap();
         }
@@ -331,12 +353,45 @@ mod tests {
         assert_eq!(data.entries[&1].last_updated, 0);
     }
 
+    // [unit->REQ-FEED-FILTER] [unit->REQ-FEED-ARCHIVE]
+    #[test]
+    fn reads_the_torrent_settings_and_the_archive() {
+        let dir = data_folder();
+        let settings = torrent_settings(dir.path()).unwrap();
+        assert!(
+            settings
+                .source
+                .starts_with("https://www.tokyotosho.info/rss.php")
+        );
+        assert_eq!(
+            settings.search,
+            "https://nyaa.si/?page=rss&c=1_2&f=0&q=%title%"
+        );
+        assert_eq!(settings.download_path, r"D:\Downloads\");
+        assert!(settings.auto_set_folder && settings.auto_create_folder);
+        assert!(!settings.use_magnet);
+        assert_eq!(
+            settings.application,
+            r"C:\Program Files\qBittorrent\qbittorrent.exe"
+        );
+        assert_eq!((settings.filters.len(), settings.archive_max), (10, 1000));
+        assert_eq!(settings.filters[6].anime, [159559]);
+
+        let archive = feed_archive(dir.path()).unwrap();
+        assert!(archive.contains("[HorribleSubs] Kiznaiver - 05 [720p].mkv"));
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(feed_archive(empty.path()).unwrap(), Archive::default());
+        assert_eq!(torrent_settings(empty.path()).map(|_| ()).ok(), None);
+    }
+
     // [unit->REQ-HAZARD-V1-READONLY]
     #[test]
     fn load_changes_no_file() {
         let dir = data_folder();
         let before = snapshot(dir.path());
         load(dir.path()).unwrap();
+        torrent_settings(dir.path()).unwrap();
+        feed_archive(dir.path()).unwrap();
         assert_eq!(before, snapshot(dir.path()));
     }
 

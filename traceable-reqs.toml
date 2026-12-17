@@ -282,3 +282,18 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-FEED-READ"
+title = "The application reads the torrent feeds of Nyaa and TokyoTosho, and recognizes the anime and the episode of each item"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-FEED-FILTER"
+title = "The application reads the v1 torrent settings and filters, and applies the filters as v1 does"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-FEED-ARCHIVE"
+title = "An item in the archive of the downloaded torrents is not new; the application reads the v1 archive and keeps its own archive"
+required_stages = ["doc", "impl", "unit"]

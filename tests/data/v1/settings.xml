@@ -37,4 +37,51 @@
 		<mirc channel="#taiga&#03;" />
 		<discord enabled="true" />
 	</announce>
+	<rss>
+		<torrent>
+			<source address="https://www.tokyotosho.info/rss.php?filter=1,11&amp;zwnj=0" />
+			<search address="https://nyaa.si/?page=rss&amp;c=1_2&amp;f=0&amp;q=%title%" />
+			<options autocheck="false" checkinterval="60" newaction="1" downloadpath="D:\Downloads\" filedownloadpath="" autosetfolder="true" autousefolder="true" autocreatefolder="true" downloadsortby="episode_number" downloadsortorder="ascending" downloadusemagnet="false" />
+			<application mode="2" open="true" path="C:\Program Files\qBittorrent\qbittorrent.exe" />
+			<filter enabled="true" archive_maxcount="1000">
+				<item action="select" match="all" option="default" enabled="false" name="Select airing anime in plan to watch">
+					<condition element="meta_status" operator="equals" value="2" />
+					<condition element="user_status" operator="equals" value="5" />
+				</item>
+				<item action="discard" match="all" option="default" enabled="true" name="Discard dropped">
+					<condition element="user_status" operator="equals" value="4" />
+				</item>
+				<item action="discard" match="any" option="deactivate" enabled="true" name="Discard and deactivate not-in-list anime">
+					<condition element="user_status" operator="equals" value="0" />
+				</item>
+				<item action="discard" match="any" option="default" enabled="true" name="Discard watched episodes">
+					<condition element="episode_number" operator="le" value="%watched%" />
+				</item>
+				<item action="discard" match="all" option="hide" enabled="true" name="Exclude ESP subs">
+					<condition element="episode_group" operator="endswith" value="Esp" />
+				</item>
+				<item action="prefer" match="any" option="default" enabled="true" name="Prefer new versions">
+					<condition element="episode_version" operator="gt" value="1" />
+				</item>
+				<item action="prefer" match="any" option="default" enabled="true" name="Preferred Sub Groups">
+					<anime id="159559" />
+					<condition element="episode_group" operator="contains" value="ASW" />
+					<condition element="episode_group" operator="contains" value="Erai" />
+					<condition element="episode_group" operator="contains" value="EMBER" />
+				</item>
+				<item action="select" match="all" option="default" enabled="true" name="Select 1080p &lt;1GB">
+					<condition element="episode_video_resolution" operator="equals" value="1080p" />
+					<condition element="file_size" operator="lt" value="1 GiB" />
+				</item>
+				<item action="discard" match="any" option="default" enabled="true" name="Deselect if not currently watching">
+					<condition element="user_status" operator="notequals" value="1" />
+				</item>
+				<item action="prefer" match="all" option="default" enabled="true" name="[Fansub] Tongari Boushi no Atelier">
+					<anime id="147105" />
+					<condition element="episode_group" operator="equals" value="Feibanyama" />
+					<condition element="episode_video_resolution" operator="equals" value="1080p" />
+				</item>
+			</filter>
+		</torrent>
+	</rss>
 </settings>
