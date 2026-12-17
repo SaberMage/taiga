@@ -32,6 +32,13 @@ struct Report {
     failure: Option<String>,
 }
 
+// [impl->REQ-ANILIST-LOGIN]
+/// The file of the token of a login in this application. It is beside the state file, so each
+/// account has its own token. The data folder of v1 does not change.
+pub fn token_file(state: &std::path::Path) -> PathBuf {
+    state.with_extension("token")
+}
+
 pub struct Sync {
     file: PathBuf,
     connect: Connect,
@@ -58,6 +65,15 @@ impl Sync {
             due: None,
             failure: None,
         }
+    }
+
+    // [impl->REQ-ANILIST-LOGIN]
+    /// Keeps the token of a login. The next synchronization uses it.
+    pub fn save_token(&mut self, token: &str) -> Result<(), String> {
+        let file = token_file(&self.file);
+        std::fs::write(&file, token).map_err(|e| format!("Cannot save {}: {e}", file.display()))?;
+        self.failure = None;
+        Ok(())
     }
 
     pub fn automatic(&self) -> bool {
@@ -488,6 +504,46 @@ mod tests {
         test.app.state_mut().message = "Watching: Alpha #3".into();
         test.app.run();
         test.app.get_by_label("⚠ Synchronization failed");
+    }
+
+    // [unit->REQ-ANILIST-LOGIN]
+    #[test]
+    fn a_failed_synchronization_offers_the_login() {
+        use crate::dialogs::Dialog;
+        let mut test = start(false);
+        test.app.state_mut().sync.as_mut().unwrap().failure = Some("Expired".into());
+        test.app.run();
+        test.click("Log in to AniList");
+        assert!(matches!(test.app.state().dialog, Some(Dialog::Login(_))));
+        test.app.state_mut().dialog = Some(Dialog::Login("not a token".into()));
+        test.app.run();
+        test.app.get_by_label("This is not an AniList token.");
+        // The button is disabled.
+        test.click("Log in");
+        assert!(test.app.state().dialog.is_some());
+
+        let token = "eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjE3OTc0MTEyNjV9.sig";
+        test.app.state_mut().dialog = Some(Dialog::Login(format!(" {token} ")));
+        test.app.run();
+        test.app.get_by_label("Log in").click();
+        for _ in 0..200 {
+            test.app.step();
+            if !test.app.state().sync.as_ref().unwrap().is_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        test.app.run();
+        assert!(test.app.state().dialog.is_none());
+        let saved = std::fs::read_to_string(test.state.path().join("state.token")).unwrap();
+        assert_eq!(saved, token);
+        // The login starts a synchronization, and the failure is gone.
+        assert!(test.app.state().sync.as_ref().unwrap().failure.is_none());
+        assert!(
+            test.app
+                .query_by_label("⚠ Synchronization failed")
+                .is_none()
+        );
     }
 
     impl Test {

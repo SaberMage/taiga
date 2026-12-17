@@ -252,3 +252,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-TRAY"
 title = "The application has an icon in the system tray, and the close button can hide the window"
 required_stages = ["doc", "impl"]
+
+[[requirements]]
+id = "REQ-ANILIST-LOGIN"
+title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
+required_stages = ["doc", "impl", "unit"]

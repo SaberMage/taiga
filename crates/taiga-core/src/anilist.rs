@@ -121,6 +121,12 @@ fn unreadable() -> Error {
     }
 }
 
+// [impl->REQ-ANILIST-LOGIN]
+/// The page where the user permits the access. AniList then shows the token to copy. The client
+/// is the client of upstream v1 (`sync/anilist_util.cpp`).
+pub const LOGIN_URL: &str =
+    "https://anilist.co/api/v2/oauth/authorize?client_id=161&response_type=token";
+
 // [impl->REQ-SYNC-FETCH]
 /// The expiry time of an authorization, in Unix seconds. An AniList token is a JSON Web Token.
 pub fn token_expiry(token: &str) -> Option<i64> {
@@ -197,8 +203,7 @@ impl AniList {
                 .or(error["message"].as_str())
                 .unwrap_or("unknown error");
             if status == 401 || message == "Invalid token" {
-                let message = "AniList refused the authorization. Authorize the account again in \
-                               Taiga v1.";
+                let message = "AniList refused the authorization. Log in to AniList again.";
                 return Err(fail(401, message.into()));
             }
             let status = match error["status"].as_u64() {
@@ -735,7 +740,7 @@ mod tests {
     fn explains_each_failure_without_the_token() {
         let validation = json!({ "message": "validation", "status": 400,
             "validation": { "progress": ["The progress is too high."] } });
-        let again = "Authorize the account again";
+        let again = "Log in to AniList again";
         for (answer, stops, text) in [
             (failure(401, "Unauthorized."), true, again),
             (failure(400, "Invalid token"), true, again),

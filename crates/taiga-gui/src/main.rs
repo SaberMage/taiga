@@ -30,8 +30,14 @@ fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
     let lock = state::lock(&folder)?;
     let file = state::path(&folder, &data);
     state::load(&file, &mut data)?;
+    let token_file = sync::token_file(&file);
     let connect = move || {
-        let token = v1::anilist_token(&dir)?;
+        // [impl->REQ-ANILIST-LOGIN] A token of the login in this application comes first.
+        let own = std::fs::read_to_string(&token_file).map(|t| t.trim().to_owned());
+        let token = match own {
+            Ok(token) if !token.is_empty() => token,
+            _ => v1::anilist_token(&dir)?,
+        };
         if let Some(expiry) = taiga_core::anilist::token_expiry(&token)
             && expiry <= chrono::Utc::now().timestamp()
         {
@@ -43,7 +49,7 @@ fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
                 })
                 .unwrap_or_default();
             return Err(format!(
-                "The AniList authorization expired on {date}. Authorize the account again in Taiga v1."
+                "The AniList authorization expired on {date}. Log in to AniList again."
             ));
         }
         Ok(Box::new(AniList::new(token)) as Box<dyn Remote>)

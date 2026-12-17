@@ -11,6 +11,8 @@ pub enum Dialog {
     Remove(i32),
     Changes,
     Info(i32),
+    /// The token that the user pastes.
+    Login(String),
 }
 
 /// The values in the edit dialog.
@@ -222,10 +224,11 @@ impl App {
             Dialog::Remove(id) => self.remove_dialog(ui, *id),
             Dialog::Changes => self.changes_dialog(ui),
             Dialog::Info(id) => self.info_dialog(ui, *id),
+            Dialog::Login(token) => self.login_dialog(ui, token),
         });
         // A click outside must not discard the values that the user typed.
         let closed = match dialog {
-            Dialog::Edit(_) => ctx.input(|i| i.key_pressed(Key::Escape)),
+            Dialog::Edit(_) | Dialog::Login(_) => ctx.input(|i| i.key_pressed(Key::Escape)),
             _ => response.should_close(),
         };
         if !response.inner && !closed {
@@ -392,6 +395,45 @@ impl App {
             .show(ui, |ui| ui.label(format::plain_text(&anime.synopsis)));
         ui.add_space(8.0);
         ui.button("Close").clicked()
+    }
+
+    // [impl->REQ-ANILIST-LOGIN]
+    /// The login of upstream v1: AniList shows a token, and the user pastes it here.
+    fn login_dialog(&mut self, ui: &mut Ui, token: &mut String) -> bool {
+        ui.set_width(460.0);
+        ui.heading("Log in to AniList");
+        ui.add_space(8.0);
+        ui.label("1. Open AniList in the web browser, and permit the access for Taiga.");
+        if ui.button("Open AniList").clicked() {
+            let url = std::path::Path::new(taiga_core::anilist::LOGIN_URL);
+            self.open_or_explain(url, "the web browser");
+        }
+        ui.add_space(8.0);
+        ui.label("2. Copy the token from the AniList page, and paste it here.");
+        let field = egui::TextEdit::singleline(token)
+            .password(true)
+            .hint_text("Token")
+            .desired_width(f32::INFINITY);
+        ui.add(field);
+        let valid = taiga_core::anilist::token_expiry(token.trim()).is_some();
+        if !token.trim().is_empty() && !valid {
+            ui.colored_label(ui.visuals().warn_fg_color, "This is not an AniList token.");
+        }
+        ui.add_space(8.0);
+        let mut done = false;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(valid, egui::Button::new("Log in")).clicked() {
+                done = true;
+                let saved = self.sync.as_mut().map(|s| s.save_token(token.trim()));
+                match saved {
+                    Some(Ok(())) => self.start_sync(ui.ctx()),
+                    Some(Err(error)) => self.message = error,
+                    None => {}
+                }
+            }
+            done |= ui.button("Cancel").clicked();
+        });
+        done
     }
 
     fn remove_dialog(&mut self, ui: &mut Ui, id: i32) -> bool {

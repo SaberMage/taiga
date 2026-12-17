@@ -404,6 +404,9 @@ impl App {
             let text =
                 egui::RichText::new("⚠ Synchronization failed").color(ui.visuals().warn_fg_color);
             ui.label(text).on_hover_text(failure);
+            if ui.button("Log in to AniList").clicked() {
+                self.dialog = Some(Dialog::Login(String::new()));
+            }
         }
     }
 }

@@ -71,7 +71,17 @@ Anisthesia (`data/players.anisthesia`).
 - The toolbar shows "⚠ Synchronization failed" after a failed synchronization. Its tooltip gives
   the reason. Other messages can replace the message in the status bar, but not this one.
 - An AniList authorization has an expiry date. When the date is in the past, the application does
-  not connect, and it tells the user to authorize the account again in Taiga v1.
+  not connect, and it tells the user to log in to AniList again.
+
+<!-- [doc->REQ-ANILIST-LOGIN] -->
+### The login to AniList
+
+- After a failed synchronization, the toolbar shows the button "Log in to AniList".
+- The login window opens the AniList page in the web browser. The user permits the access, copies
+  the token from the page, and pastes it in the window. The application then synchronizes.
+- The application keeps the token in a file beside its state file. It does not change the data
+  folder of v1. The token of this application comes first. Without it, the application uses the
+  token of v1. See ADR 0006.
 
 ## Not in scope
 
