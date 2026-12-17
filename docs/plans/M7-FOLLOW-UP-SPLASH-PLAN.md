@@ -62,9 +62,8 @@ The rules use the episode that played, and the time from the start of the media 
 
 ## Open design questions
 
-1. **A second window or the main window.** A second egui viewport keeps the main window as it is.
-   The main window in full screen is simpler, but it moves the main window. The spike (T1) decides.
-   Record the decision as ADR 0007.
+1. **A second window or the main window.** Decided: a second egui viewport. Win32 calls put it
+   behind the player and give it the focus. See ADR 0007.
 2. **The 5-second confirmation in "Finished".** Proposal: "Save" starts a 5-second count with an
    "Undo" button. At the end of the count, the application saves the score and the notes. Ask Reavo.
 3. **Full screen.** A player window is full screen when its rectangle is the rectangle of its
@@ -72,7 +71,7 @@ The rules use the episode that played, and the time from the start of the media 
 
 ## Tasks
 
-- [ ] T1 Spike: a full-screen splash viewport on a given monitor, behind a given window, without
+- [x] T1 Spike: a full-screen splash viewport on a given monitor, behind a given window, without
   the focus. It must work while the main window is hidden in the tray. Check it with Reavo's mpv.
 - [ ] T2 `taiga-core`: the splash state machine and the choice of the mode, as pure functions with
   unit tests.
