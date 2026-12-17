@@ -23,4 +23,5 @@ taiga-core = { path = "../taiga-core" }
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }
 egui_system_font_provider = "0.38.1"
+ron = "0.12.3"
 tempfile = "3.27.0"

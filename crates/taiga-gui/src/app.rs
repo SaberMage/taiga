@@ -1,6 +1,6 @@
 //! The state of the application, the sidebar, and the toolbar.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -16,7 +16,7 @@ use crate::search::SearchPage;
 use crate::sync::Sync;
 use crate::views;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Page {
     #[default]
     List,
@@ -25,14 +25,21 @@ pub enum Page {
     Search,
 }
 
+/// A status view (see CONTEXT.md): a list status, or `None` for all the statuses.
+type View = Option<ListStatus>;
+
 /// The choices that stay between sessions.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// The list view or the card view.
+    /// The page of a view without a page in `pages`.
     list_page: Page,
+    /// The sort of a view without a sort in `sorts`.
     sort: Sort,
     automatic_sync: bool,
+    /// The list or the cards of each view.
+    pages: HashMap<View, Page>,
+    sorts: HashMap<(View, Page), Sort>,
 }
 
 type Open = Box<dyn Fn(&Path) -> std::io::Result<()>>;
@@ -47,6 +54,9 @@ pub struct App {
     pub search: Option<SearchPage>,
     pub page: Page,
     list_page: Page,
+    default_sort: Sort,
+    pages: HashMap<View, Page>,
+    sorts: HashMap<(View, Page), Sort>,
     pub filter: Filter,
     pub sort: Sort,
     /// The result of the filter and the sort. It changes only when one of them changes.
@@ -56,6 +66,8 @@ pub struct App {
     pub posters: HashSet<i32>,
     pub selected_anime: Option<i32>,
     pub roots: Vec<Item>,
+    /// The episodes in the library folders, for each anime.
+    pub available: HashMap<i32, BTreeSet<i32>>,
     pub root: usize,
     /// The next frame starts a scan.
     pub scan_wanted: bool,
@@ -95,6 +107,9 @@ impl App {
             search: None,
             page: Page::List,
             list_page: Page::List,
+            default_sort: Sort::default(),
+            pages: HashMap::new(),
+            sorts: HashMap::new(),
             sort: Sort::default(),
             rows: Vec::new(),
             applied: None,
@@ -102,6 +117,7 @@ impl App {
             posters,
             selected_anime: None,
             roots: Vec::new(),
+            available: HashMap::new(),
             root: 0,
             scan_wanted: false,
             scan: None,
@@ -112,12 +128,49 @@ impl App {
     }
 
     pub fn set_prefs(&mut self, prefs: Prefs) {
-        self.sort = prefs.sort;
+        self.default_sort = prefs.sort;
         self.list_page = prefs.list_page;
-        self.page = prefs.list_page;
+        self.pages = prefs.pages;
+        self.sorts = prefs.sorts;
         if let Some(sync) = &mut self.sync {
             sync.set_automatic(prefs.automatic_sync);
         }
+        self.page = Page::Library; // nothing to remember yet
+        self.show_view(self.filter.status, None);
+    }
+
+    pub fn prefs(&self) -> Prefs {
+        let mut prefs = Prefs {
+            list_page: self.list_page,
+            sort: self.default_sort,
+            automatic_sync: self.sync.as_ref().is_some_and(Sync::automatic),
+            pages: self.pages.clone(),
+            sorts: self.sorts.clone(),
+        };
+        if matches!(self.page, Page::List | Page::Cards) {
+            let view = self.filter.status;
+            prefs.pages.insert(view, self.page);
+            prefs.sorts.insert((view, self.page), self.sort);
+        }
+        prefs
+    }
+
+    // [impl->REQ-VIEW-MEMORY]
+    /// Shows a view with its page and its sort. `None` is the page that the view had last.
+    pub fn show_view(&mut self, view: View, page: Option<Page>) {
+        let Prefs { pages, sorts, .. } = self.prefs();
+        (self.pages, self.sorts) = (pages, sorts);
+        let page = page
+            .or(self.pages.get(&view).copied())
+            .unwrap_or(self.list_page);
+        self.filter.status = view;
+        self.page = page;
+        self.list_page = page;
+        self.sort = self
+            .sorts
+            .get(&(view, page))
+            .copied()
+            .unwrap_or(self.default_sort);
     }
 
     /// The views must use the new data.
@@ -151,6 +204,7 @@ impl App {
             }
         }
         self.root = self.root.min(self.roots.len().saturating_sub(1));
+        self.available = folders::available(&self.roots);
     }
 
     // [impl->REQ-PLAY]
@@ -183,6 +237,13 @@ impl App {
         self.play_or_explain(file);
     }
 
+    /// `what` names the target in the message of a failure.
+    pub fn open_or_explain(&mut self, path: &Path, what: &str) {
+        if let Err(error) = (self.open)(path) {
+            self.message = format!("Cannot open {what}: {error}");
+        }
+    }
+
     fn play_or_explain(&mut self, file: Option<Item>) {
         match file {
             Some(file) => self.play(&file),
@@ -200,8 +261,7 @@ impl App {
             let list = matches!(self.page, Page::List | Page::Cards);
             let current = list && self.filter.status == status;
             if ui.selectable_label(current, text).clicked() {
-                self.filter.status = status;
-                self.page = self.list_page;
+                self.show_view(status, None);
             }
         }
         if self.search.is_some() {
@@ -243,8 +303,7 @@ impl App {
             } else {
                 for (page, name) in [(Page::List, "List"), (Page::Cards, "Cards")] {
                     if ui.selectable_label(self.page == page, name).clicked() {
-                        self.page = page;
-                        self.list_page = page;
+                        self.show_view(self.filter.status, Some(page));
                     }
                 }
                 let arrow = if self.sort.primary.descending {
@@ -371,11 +430,59 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        let prefs = Prefs {
-            list_page: self.list_page,
-            sort: self.sort,
-            automatic_sync: self.sync.as_ref().is_some_and(Sync::automatic),
-        };
-        eframe::set_value(storage, eframe::APP_KEY, &prefs);
+        eframe::set_value(storage, eframe::APP_KEY, &self.prefs());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::kittest::Queryable;
+
+    use super::*;
+    use crate::views::tests::harness;
+
+    // [unit->REQ-VIEW-MEMORY]
+    #[test]
+    fn each_view_remembers_its_page_and_sort() {
+        let (_dir, _, mut harness) = harness(Page::List);
+        let column = |h: &egui_kittest::Harness<App>| h.state().sort.primary.column;
+        harness.get_by_label("Score").click();
+        harness.run();
+        harness.get_by_label("Cards").click();
+        harness.run();
+        assert_eq!(harness.state().sort, Sort::default());
+        harness.state_mut().sort.select(Column::Type);
+        harness.get_by_label("List").click();
+        harness.run();
+        assert_eq!(column(&harness), Column::Score);
+
+        harness.get_by_label("All (2)").click();
+        harness.run();
+        assert_eq!(harness.state().page, Page::List);
+        assert_eq!(harness.state().sort, Sort::default());
+        harness.get_by_label("Cards").click();
+        harness.run();
+        harness.get_by_label("Watching (2)").click();
+        harness.run();
+        assert_eq!(harness.state().page, Page::List);
+        assert_eq!(column(&harness), Column::Score);
+
+        // The settings stay between sessions.
+        let prefs = harness.state().prefs();
+        let text = ron::to_string(&prefs).unwrap();
+        assert_eq!(ron::from_str::<Prefs>(&text).unwrap(), prefs);
+        let mut app = App::new(
+            Ok(harness.state().data.as_ref().clone()),
+            Box::new(|_| Ok(())),
+        );
+        app.set_prefs(prefs);
+        assert_eq!(
+            (app.page, app.sort.primary.column),
+            (Page::List, Column::Score)
+        );
+        app.show_view(Some(ListStatus::Watching), Some(Page::Cards));
+        assert_eq!(app.sort.primary.column, Column::Type);
+        app.show_view(None, None);
+        assert_eq!(app.page, Page::Cards);
     }
 }

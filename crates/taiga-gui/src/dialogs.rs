@@ -10,6 +10,7 @@ pub enum Dialog {
     Edit(Box<Draft>),
     Remove(i32),
     Changes,
+    Info(i32),
 }
 
 /// The values in the edit dialog.
@@ -32,12 +33,20 @@ impl Draft {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Add(ListStatus),
     Watched(i32),
+    /// One watched episode less.
+    Decrement,
     Edit,
     Remove,
+    Info,
+    Nyaa,
+    OpenFolder,
+    Scan,
+    /// Plays the file of the episode.
+    Play(i32),
 }
 
 /// The menu items for the status of a new entry.
@@ -47,32 +56,59 @@ pub fn statuses(ui: &mut Ui) -> Option<ListStatus> {
     ListStatus::IN_LIST.into_iter().filter(clicked).last()
 }
 
-/// The context menu of an anime.
+// [impl->REQ-MENU-FILES] [impl->REQ-MENU-INFO] [impl->REQ-MENU-NYAA]
+/// The context menu of an anime. The items that change the list need a connection to the service.
 pub fn menu(app: &App, response: &Response, id: i32) -> Option<Action> {
-    app.sync.as_ref()?;
-    let Some(entry) = app.data.entries.get(&id) else {
-        let mut status = None;
-        response.context_menu(|ui| {
-            ui.menu_button("Add to list", |ui| status = statuses(ui));
-        });
-        return status.map(Action::Add);
-    };
-    let watched = entry.watched_episodes;
-    // After the last episode, the next episode is 1. That must not reset a completed anime.
-    let next = folders::next_episode(&app.data, id).filter(|n| *n > watched);
+    let entry = app.data.entries.get(&id);
+    let editable = app.sync.is_some();
     let mut action = None;
     response.context_menu(|ui| {
-        if let Some(episode) = next {
-            let text = format!("Mark episode {episode} as watched");
+        let mut item = |ui: &mut Ui, text: &str, new: Action| {
             if ui.button(text).clicked() {
-                action = Some(Action::Watched(episode));
+                action = Some(new);
             }
+        };
+        item(ui, "Information", Action::Info);
+        item(ui, "Search Nyaa.si", Action::Nyaa);
+        let Some(entry) = entry else {
+            if editable {
+                ui.separator();
+                ui.menu_button("Add to list", |ui| {
+                    action = statuses(ui).map(Action::Add).or(action);
+                });
+            }
+            return;
+        };
+        let watched = entry.watched_episodes;
+        let next = folders::next_episode(&app.data, id).unwrap_or(1);
+        if editable {
+            ui.separator();
+            // After the last episode, the next episode is 1. That must not reset a completed anime.
+            if next > watched {
+                item(
+                    ui,
+                    &format!("Mark episode {next} as watched"),
+                    Action::Watched(next),
+                );
+            }
+            item(ui, "Edit…", Action::Edit);
+            item(ui, "Remove from list…", Action::Remove);
         }
-        if ui.button("Edit…").clicked() {
-            action = Some(Action::Edit);
-        }
-        if ui.button("Remove from list…").clicked() {
-            action = Some(Action::Remove);
+        ui.separator();
+        item(ui, "Open folder", Action::OpenFolder);
+        item(ui, "Scan available episodes", Action::Scan);
+        ui.separator();
+        item(
+            ui,
+            &format!("Play next episode (#{next})"),
+            Action::Play(next),
+        );
+        if watched > 0 {
+            item(
+                ui,
+                &format!("Play last episode (#{watched})"),
+                Action::Play(watched),
+            );
         }
     });
     action
@@ -81,25 +117,43 @@ pub fn menu(app: &App, response: &Response, id: i32) -> Option<Action> {
 impl App {
     // [impl->REQ-EDIT-ENTRY] [impl->REQ-EDIT-WATCHED]
     pub fn act(&mut self, id: i32, action: Action) {
-        if let Action::Add(status) = action {
-            let now = chrono::Utc::now().timestamp();
-            if self
-                .commit_edit(|d| changes::add(d, id, status, now))
-                .is_some()
-            {
-                let name = format::list_status(status);
-                self.message = format!("{}: added as {name}", self.title_of(id));
-                // The library can have files that nobody could recognize before.
-                self.scan_wanted = true;
+        match action {
+            Action::Add(status) => {
+                let now = chrono::Utc::now().timestamp();
+                if self
+                    .commit_edit(|d| changes::add(d, id, status, now))
+                    .is_some()
+                {
+                    let name = format::list_status(status);
+                    self.message = format!("{}: added as {name}", self.title_of(id));
+                    // The library can have files that nobody could recognize before.
+                    self.scan_wanted = true;
+                }
+                return;
             }
-            return;
+            Action::Info => return self.dialog = Some(Dialog::Info(id)),
+            Action::Nyaa => {
+                let url = format::nyaa_url(&self.title_of(id));
+                return self.open_or_explain(std::path::Path::new(&url), "the web browser");
+            }
+            Action::Scan => return self.scan_wanted = true,
+            Action::Play(number) => {
+                let file = self.roots.iter().find_map(|r| r.episode(id, number));
+                return match file.cloned() {
+                    Some(file) => self.play(&file),
+                    None => {
+                        self.message = format!("Episode {number} is not in the library folders.")
+                    }
+                };
+            }
+            Action::OpenFolder => return self.open_folder(id),
+            _ => {}
         }
         let (Some(anime), Some(entry)) = (self.data.anime.get(&id), self.data.entries.get(&id))
         else {
             return;
         };
         match action {
-            Action::Add(_) => {}
             Action::Watched(episode) => {
                 let entry = changes::watched(anime, entry, episode, FuzzyDate::today());
                 let message = format!("{}: episode {episode} watched", self.data.title(anime));
@@ -107,8 +161,42 @@ impl App {
                     self.message = message;
                 }
             }
+            Action::Decrement => {
+                let mut entry = entry.clone();
+                entry.watched_episodes = (entry.watched_episodes - 1).max(0);
+                let message = format!(
+                    "{}: {} episodes watched",
+                    self.data.title(anime),
+                    entry.watched_episodes
+                );
+                if self.save_entry(entry) {
+                    self.message = message;
+                }
+            }
             Action::Edit => self.dialog = Some(Dialog::Edit(Draft::new(entry))),
             Action::Remove => self.dialog = Some(Dialog::Remove(id)),
+            _ => {}
+        }
+    }
+
+    // [impl->REQ-MENU-FILES]
+    /// Opens the folder of the next episode, or of a different episode of the anime.
+    fn open_folder(&mut self, id: i32) {
+        let next = folders::next_file(&self.data, &self.roots, id);
+        let mut any = None;
+        for root in &self.roots {
+            root.visit(&mut |item| {
+                if any.is_none() && item.video.as_ref().is_some_and(|v| v.anime_id == id) {
+                    any = Some(item);
+                }
+            });
+        }
+        match next.or(any).and_then(|file| file.path.parent()) {
+            Some(folder) => {
+                let folder = folder.to_owned();
+                self.open_or_explain(&folder, "the folder");
+            }
+            None => self.message = "No episode of this anime is in the library folders.".into(),
         }
     }
 
@@ -133,6 +221,7 @@ impl App {
             Dialog::Edit(draft) => self.edit_dialog(ui, draft),
             Dialog::Remove(id) => self.remove_dialog(ui, *id),
             Dialog::Changes => self.changes_dialog(ui),
+            Dialog::Info(id) => self.info_dialog(ui, *id),
         });
         // A click outside must not discard the values that the user typed.
         let closed = match dialog {
@@ -241,6 +330,57 @@ impl App {
             ui.button("Cancel").clicked()
         })
         .inner
+    }
+
+    // [impl->REQ-MENU-INFO]
+    fn info_dialog(&mut self, ui: &mut Ui, id: i32) -> bool {
+        let data = self.data.clone();
+        let Some(anime) = data.anime.get(&id) else {
+            return true;
+        };
+        ui.set_width(640.0);
+        ui.heading(data.title(anime));
+        ui.add_space(8.0);
+        ui.horizontal_top(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 230.0), egui::Sense::hover());
+            crate::views::paint_poster(self, ui, anime, rect);
+            let list = |names: &[String]| names.join(", ");
+            let rows = [
+                ("Romaji", anime.romaji.clone()),
+                ("English", anime.english.clone()),
+                ("Japanese", anime.japanese.clone()),
+                ("Synonyms", list(&anime.synonyms)),
+                ("Type", format::anime_type(anime.kind).to_owned()),
+                ("Episodes", format::number(anime.episode_count)),
+                ("Status", format::airing_status(anime.status).to_owned()),
+                ("Season", format::season(anime.date_started)),
+                (
+                    "Dates",
+                    format::date_range(anime.date_started, anime.date_finished),
+                ),
+                ("Score", format::score(anime.score)),
+                ("Genres", list(&anime.genres)),
+                ("Studios", list(&anime.studios)),
+                ("Producers", list(&anime.producers)),
+                (
+                    "Next episode",
+                    format::next_episode(anime, chrono::Utc::now().timestamp()).unwrap_or_default(),
+                ),
+            ];
+            Grid::new("info").num_columns(2).show(ui, |ui| {
+                for (name, value) in rows.iter().filter(|(_, v)| !v.is_empty()) {
+                    ui.strong(*name);
+                    ui.add(egui::Label::new(value).wrap());
+                    ui.end_row();
+                }
+            });
+        });
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical()
+            .max_height(220.0)
+            .show(ui, |ui| ui.label(format::plain_text(&anime.synopsis)));
+        ui.add_space(8.0);
+        ui.button("Close").clicked()
     }
 
     fn remove_dialog(&mut self, ui: &mut Ui, id: i32) -> bool {

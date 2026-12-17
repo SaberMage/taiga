@@ -45,7 +45,7 @@ fragment MediaFragment on Media {
   endDate { year month day }
   coverImage { extraLarge }
   studios { edges { isMain node { name } } }
-  nextAiringEpisode { episode }
+  nextAiringEpisode { episode airingAt }
 }";
 
 const SEARCH: &str = "query ($query: String, $season: MediaSeason, $year: Int, $isAdult: Boolean,
@@ -411,6 +411,9 @@ fn parse_media(json: &Value) -> Option<Anime> {
         score: int(&json["averageScore"]) as f32 / 10.0,
         synopsis: text(&json["description"]),
         last_aired_episode: (int(&json["nextAiringEpisode"]["episode"]) - 1).max(0),
+        next_episode_time: json["nextAiringEpisode"]["airingAt"]
+            .as_i64()
+            .unwrap_or_default(),
     })
 }
 
@@ -491,7 +494,7 @@ mod tests {
                     { "isMain": true, "node": { "name": "Studio" } },
                     { "isMain": false, "node": { "name": "Producer" } },
                 ] },
-                "nextAiringEpisode": { "episode": 5 },
+                "nextAiringEpisode": { "episode": 5, "airingAt": 1800000000 },
             },
         })
     }
@@ -517,7 +520,7 @@ mod tests {
         Pending { entry, change }
     }
 
-    // [unit->REQ-SYNC-FETCH]
+    // [unit->REQ-SYNC-FETCH] [unit->REQ-AIRING-NEXT]
     #[test]
     fn gets_all_chunks_of_the_list() {
         let answers = vec![
@@ -537,6 +540,7 @@ mod tests {
         assert_eq!(anime.kind, AnimeType::Tv);
         assert_eq!(anime.synonyms, ["N", "S"]);
         assert_eq!((&*anime.japanese, anime.last_aired_episode), ("", 4));
+        assert_eq!(anime.next_episode_time, 1800000000);
         assert_eq!(
             (&*anime.studios[0], &*anime.producers[0]),
             ("Studio", "Producer")

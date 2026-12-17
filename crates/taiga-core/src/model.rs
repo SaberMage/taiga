@@ -114,6 +114,10 @@ pub struct Anime {
     pub score: f32,
     pub synopsis: String,
     pub last_aired_episode: i32,
+    // [impl->REQ-AIRING-NEXT]
+    /// Unix time in seconds when the next episode airs. 0 when unknown.
+    #[serde(default)]
+    pub next_episode_time: i64,
 }
 
 impl Anime {

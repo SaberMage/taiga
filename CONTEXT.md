@@ -38,6 +38,12 @@ the library folders.
 **Library view** — the view that shows the files of a **library folder** as a tree, with the **anime**
 and the episode of each video file. Distinct from the **list view**, which shows the **anime list**.
 
+**Available episode** — an episode of an **anime** that has a video file in a **library folder**.
+
+**Status view** — an item of the **anime list** in the sidebar: all the entries, or the entries with
+one **list status**. Each status view shows the **list view** or the **card view**, and it remembers
+its choice and its sort.
+
 **Recognition** — the procedure that finds the anime and the episode of a video file from its path.
 
 **Change** — an edit or a removal of one **list entry** that the **service** does not have yet. It

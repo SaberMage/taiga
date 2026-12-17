@@ -192,3 +192,38 @@ required_stages = ["impl", "unit"]
 id = "REQ-HAZARD-ADD-OVERWRITE"
 title = "A new entry never replaces or removes an entry that the service already has"
 required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-VIEW-MEMORY"
+title = "Each view of the anime list remembers the list or the cards, and the sort of each page"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-PROGRESS-DETAIL"
+title = "The progress bar shows the aired and the available episodes, a tooltip, and buttons that change the watched episodes"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-AIRING-NEXT"
+title = "The application shows the day and the time of the next episode of an airing anime"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-LIST-AIRING-MARKER"
+title = "The first column of the list shows the airing status as a colored marker"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-MENU-FILES"
+title = "The menu of an anime opens its folder, scans the library, and plays the next or the last episode"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-MENU-INFO"
+title = "The menu of an anime opens a window with all the data of the anime"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-MENU-NYAA"
+title = "The menu of an anime opens the nyaa.si search for its title in the web browser"
+required_stages = ["doc", "impl", "unit"]

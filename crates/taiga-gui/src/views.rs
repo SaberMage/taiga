@@ -1,6 +1,6 @@
 //! The list view, the card view, and the library view.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 use egui::load::TexturePoll;
@@ -10,11 +10,11 @@ use egui::{
 };
 use egui_extras::{Column as Width, TableBuilder};
 use taiga_core::folders::{self, Item};
-use taiga_core::list::{Column, progress_ratio};
-use taiga_core::{Anime, ListEntry, ListStatus, format};
+use taiga_core::list::{self, Column, progress_ratio};
+use taiga_core::{AiringStatus, Anime, ListStatus, format};
 
 use crate::app::{App, Page};
-use crate::dialogs;
+use crate::dialogs::{self, Action};
 
 const ROW_HEIGHT: f32 = 24.0;
 const CARD_HEIGHT: f32 = 210.0;
@@ -33,12 +33,34 @@ pub fn empty(ui: &mut Ui, text: &str) {
     ui.centered_and_justified(|ui| ui.label(RichText::new(text).italics()));
 }
 
-fn progress_bar(ui: &Ui, rect: Rect, anime: &Anime, entry: &ListEntry, ratio: f32) {
+// [impl->REQ-LIST-PROGRESS-DETAIL]
+/// The bar of the watched episodes, with thin bars for the aired episodes and for the episodes in the
+/// library folders. Source: upstream v1 `DrawProgressBar`. Gives the action of the "-" or "+" button.
+fn progress_bar(app: &App, ui: &mut Ui, rect: Rect, id: i32) -> Option<Action> {
+    let (anime, entry) = (&app.data.anime[&id], &app.data.entries[&id]);
+    let none = BTreeSet::new();
+    let available = app.available.get(&id).unwrap_or(&none);
     let painter = ui.painter_at(rect);
     let radius = CornerRadius::same(3);
     painter.rect_filled(rect, radius, Color32::from_gray(60));
+    let thin = |from: f32, to: f32, color| {
+        let x = |ratio: f32| rect.left() + rect.width() * ratio;
+        let part = Rect::from_min_max(
+            pos2(x(from), rect.bottom() - 3.0),
+            pos2(x(to), rect.bottom()),
+        );
+        painter.rect_filled(part, 0.0, color);
+    };
+    let aired = list::aired_ratio(anime, entry, app.today);
+    if aired > 0.0 {
+        thin(0.0, aired, Color32::from_gray(120));
+    }
+    let ratio = progress_ratio(anime, entry, app.today);
     let filled = Rect::from_min_size(rect.min, vec2(rect.width() * ratio, rect.height()));
     painter.rect_filled(filled, radius, Color32::from_rgb(58, 122, 70));
+    for (from, to) in list::available_spans(anime, entry, available, app.today) {
+        thin(from, to, Color32::from_rgb(120, 210, 110));
+    }
     let watched = match anime.episode_count {
         count if count > 0 => entry.watched_episodes.clamp(0, count),
         _ => entry.watched_episodes.max(0),
@@ -47,10 +69,64 @@ fn progress_bar(ui: &Ui, rect: Rect, anime: &Anime, entry: &ListEntry, ratio: f3
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        text,
+        &text,
         FontId::proportional(12.0),
         Color32::WHITE,
     );
+    let next = format::next_episode(anime, now());
+    let tooltip = list::availability(anime, entry, available, app.today, next);
+    let hover = ui.interact(rect, egui::Id::unique(("progress", id)), Sense::hover());
+    let kind = egui::Role::ProgressIndicator;
+    hover.widget_info(|| egui::WidgetInfo::labeled(kind, true, &text));
+    if !tooltip.is_empty() {
+        hover.on_hover_text(tooltip);
+    }
+
+    // Source: upstream v1 `AnimeListDialog::ListView::RefreshItem`.
+    let status = entry.status;
+    let changeable = status != ListStatus::Dropped
+        && (status != ListStatus::Completed || entry.rewatching)
+        && app.sync.is_some();
+    if !changeable || !ui.rect_contains_pointer(rect) {
+        return None;
+    }
+    let side = vec2(rect.height(), rect.height());
+    let count = anime.episode_count;
+    let mut action = None;
+    let mut button = |min, text: &str, hint: &str, new| {
+        // `new_child` does not move the cursor, so the layout around the bar stays the same.
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(min, side)));
+        let button = egui::Button::new(text).min_size(side);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            action = Some(new);
+        }
+    };
+    if entry.watched_episodes > 0 {
+        button(rect.min, "-", "-1 episode", Action::Decrement);
+    }
+    if count <= 0 || count > entry.watched_episodes {
+        let min = pos2(rect.right() - side.x, rect.top());
+        let next = Action::Watched(entry.watched_episodes + 1);
+        button(min, "+", "+1 episode", next);
+    }
+    action
+}
+
+// [impl->REQ-LIST-AIRING-MARKER]
+/// A colored dot for the airing status. Source: upstream v1 `StatusToIcon`.
+fn airing_marker(ui: &mut Ui, status: AiringStatus, id: i32) {
+    let color = match status {
+        AiringStatus::Airing => Color32::from_rgb(96, 198, 83),
+        AiringStatus::Finished => Color32::from_rgb(80, 140, 230),
+        AiringStatus::NotYetAired => Color32::from_rgb(220, 80, 80),
+        AiringStatus::Unknown => Color32::from_gray(140),
+    };
+    let rect = ui.max_rect();
+    ui.painter().circle_filled(rect.center(), 5.0, color);
+    let hover = ui.interact(rect, egui::Id::unique(("airing", id)), Sense::hover());
+    let name = format::airing_status(status);
+    hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    hover.on_hover_text(name);
 }
 
 /// Selects the anime on a click, and plays its next episode on a double-click.
@@ -83,9 +159,11 @@ pub fn list(app: &mut App, ui: &mut Ui) {
         .sense(Sense::click())
         .auto_shrink(false)
         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        .column(Width::exact(14.0))
         .column(Width::remainder().at_least(200.0).clip(true))
         .columns(Width::initial(110.0).resizable(true).clip(true), 5)
         .header(ROW_HEIGHT, |mut header| {
+            header.col(|_| {});
             for column in COLUMNS {
                 header.col(|ui| {
                     let arrow = match sort.primary {
@@ -105,11 +183,13 @@ pub fn list(app: &mut App, ui: &mut Ui) {
                 let id = app.rows[row.index()];
                 let (anime, entry) = (&data.anime[&id], &data.entries[&id]);
                 row.set_selected(app.selected_anime == Some(id));
+                row.col(|ui| airing_marker(ui, list::airing_status(anime, app.today), id));
                 row.col(|ui| cell(ui, data.title(anime)));
                 row.col(|ui| {
                     let rect = ui.max_rect().shrink(3.0);
-                    let ratio = progress_ratio(anime, entry, app.today);
-                    progress_bar(ui, rect, anime, entry, ratio);
+                    if let Some(new) = progress_bar(app, ui, rect, id) {
+                        action = Some((id, new));
+                    }
                 });
                 row.col(|ui| cell(ui, format::rating(entry.score, data.rating)));
                 row.col(|ui| cell(ui, format::anime_type(anime.kind)));
@@ -169,9 +249,9 @@ pub fn card_rows(app: &mut App, ui: &mut Ui, rows: &[i32], results: Option<Strin
                 for row in visible {
                     ui.horizontal(|ui| {
                         for id in rows.iter().skip(row * columns).take(columns) {
-                            let (response, add) = card(app, ui, *id, width);
-                            if let Some(status) = add {
-                                action = Some((*id, dialogs::Action::Add(status)));
+                            let (response, new) = card(app, ui, *id, width);
+                            if let Some(new) = new {
+                                action = Some((*id, new));
                             }
                             if let Some(new) = dialogs::menu(app, &response, *id) {
                                 action = Some((*id, new));
@@ -192,8 +272,8 @@ pub fn card_rows(app: &mut App, ui: &mut Ui, rows: &[i32], results: Option<Strin
     }
 }
 
-/// The second value is the list status that the user selected for a new entry.
-fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<ListStatus>) {
+/// The second value is the action of a button on the card.
+fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<Action>) {
     let (anime, entry) = (&app.data.anime[&id], app.data.entries.get(&id));
     let (rect, response) = ui.allocate_exact_size(vec2(width, CARD_HEIGHT), Sense::click());
     let selected = app.selected_anime == Some(id);
@@ -212,14 +292,15 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<ListSt
     let poster = Rect::from_min_size(rect.min, vec2(POSTER_WIDTH, CARD_HEIGHT));
     paint_poster(app, ui, anime, poster);
     let bar = Rect::from_min_max(pos2(poster.left(), poster.bottom() - 28.0), poster.max);
-    let mut add = None;
-    if let Some(entry) = entry {
-        let ratio = progress_ratio(anime, entry, app.today);
-        progress_bar(ui, bar.shrink(4.0), anime, entry, ratio);
+    let mut action = None;
+    if entry.is_some() {
+        action = progress_bar(app, ui, bar.shrink(4.0), id);
     } else if app.sync.is_some() {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(bar.shrink(4.0)));
         ui.centered_and_justified(|ui| {
-            ui.menu_button("Add to list", |ui| add = dialogs::statuses(ui));
+            ui.menu_button("Add to list", |ui| {
+                action = dialogs::statuses(ui).map(Action::Add);
+            });
         });
     }
 
@@ -243,6 +324,10 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<ListSt
             ui,
             format!("{dates} ({})", format::airing_status(anime.status)),
         );
+        // [impl->REQ-AIRING-NEXT]
+        if let Some(next) = format::next_episode(anime, now()) {
+            cell(ui, next);
+        }
         let companies = match anime.studios.is_empty() {
             true => &anime.producers,
             false => &anime.studios,
@@ -265,7 +350,7 @@ fn card(app: &App, ui: &mut Ui, id: i32, width: f32) -> (Response, Option<ListSt
             .collect();
         ui.add(Label::new(RichText::new(synopsis).weak().size(11.0)).selectable(false));
     }
-    (response, add)
+    (response, action)
 }
 
 /// `file://C:/x` would make `C:` the name of a server, so the path always starts with a slash.
@@ -276,7 +361,7 @@ fn file_uri(path: &std::path::Path) -> String {
 
 // ponytail: egui keeps each poster in memory, and posters from the web load again in each session.
 // Add a disk cache and `forget_image` when the memory for a large list is a problem.
-fn paint_poster(app: &App, ui: &Ui, anime: &Anime, rect: Rect) {
+pub fn paint_poster(app: &App, ui: &Ui, anime: &Anime, rect: Rect) {
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
     let uri = if app.posters.contains(&anime.id) {
         let path = app.data.poster_dir.join(format!("{}.jpg", anime.id));
@@ -409,7 +494,7 @@ pub mod tests {
     use std::rc::Rc;
 
     use egui_kittest::{Harness, kittest::Queryable};
-    use taiga_core::{Data, Rating, Service, recognition::Recognizer};
+    use taiga_core::{Data, ListEntry, Rating, Service, recognition::Recognizer};
 
     use super::*;
 
@@ -459,6 +544,7 @@ pub mod tests {
             Ok(())
         };
         let mut app = App::new(Ok(data), Box::new(open));
+        app.available = folders::available(std::slice::from_ref(&root));
         app.roots = vec![root];
         app.page = page;
         let mut harness = builder().with_size([1200.0, 700.0]).build_eframe(|_| app);
@@ -478,6 +564,80 @@ pub mod tests {
         harness.get_by_label("Score ▼").click();
         harness.run();
         assert_eq!(harness.state().rows, [1, 2]);
+    }
+
+    /// The harness with a state file in the temporary folder and no connection.
+    fn editable(page: Page) -> (tempfile::TempDir, Opened, Harness<'static, App>) {
+        let (dir, opened, mut harness) = harness(page);
+        let file = dir.path().join("state.json");
+        let connect = Box::new(|| Err("No connection".to_owned()));
+        harness.state_mut().sync = Some(crate::sync::Sync::new(file, connect));
+        harness.run();
+        (dir, opened, harness)
+    }
+
+    // [unit->REQ-LIST-PROGRESS-DETAIL] [unit->REQ-LIST-AIRING-MARKER]
+    #[test]
+    fn progress_bar_shows_the_missing_episodes_and_changes_the_progress() {
+        let (_dir, _, mut harness) = editable(Page::List);
+        // Without dates and a status, the anime is not yet aired.
+        assert_eq!(harness.get_all_by_label("Not yet aired").count(), 2);
+        // The library has only episode 3 of Alpha.
+        harness.get_by_label("2/12").hover();
+        for _ in 0..40 {
+            harness.step();
+        }
+        harness.get_by_label("Missing: #1-2");
+        harness.get_by_label("+").click();
+        harness.run();
+        assert_eq!(harness.state().data.entries[&1].watched_episodes, 3);
+        harness.get_by_label("3/12").hover();
+        harness.run();
+        harness.get_by_label("-").click();
+        harness.run();
+        assert_eq!(harness.state().data.entries[&1].watched_episodes, 2);
+        // Beta has no watched episode, so it has no "-" button.
+        harness.get_by_label("0/12").hover();
+        harness.run();
+        assert!(harness.query_by_label("-").is_none());
+        harness.get_by_label("+");
+    }
+
+    // [unit->REQ-MENU-FILES] [unit->REQ-MENU-INFO] [unit->REQ-MENU-NYAA]
+    #[test]
+    fn menu_opens_files_folders_and_information() {
+        // The items that do not change the list work without a connection.
+        let (dir, opened, mut harness) = harness(Page::List);
+        let select = |harness: &mut Harness<App>, item: &str| {
+            harness.get_by_label("Alpha").click_secondary();
+            harness.run();
+            harness.get_by_label(item).click();
+            harness.run();
+        };
+        select(&mut harness, "Play next episode (#3)");
+        select(&mut harness, "Open folder");
+        select(&mut harness, "Search Nyaa.si");
+        assert_eq!(
+            *opened.borrow(),
+            [
+                dir.path().join("Alpha").join("Alpha - 03.mkv"),
+                dir.path().join("Alpha"),
+                PathBuf::from("https://nyaa.si/?f=0&c=1_2&q=Alpha"),
+            ]
+        );
+        select(&mut harness, "Play last episode (#2)");
+        assert_eq!(
+            harness.state().message,
+            "Episode 2 is not in the library folders."
+        );
+        assert!(harness.query_by_label("Edit…").is_none());
+
+        select(&mut harness, "Information");
+        harness.get_by_label("Genre Alpha");
+        harness.get_by_label("About Alpha.");
+        harness.get_by_label("Close").click();
+        harness.run();
+        assert!(harness.state().dialog.is_none());
     }
 
     // [unit->REQ-VIEW-CARDS]
@@ -548,6 +708,7 @@ pub mod tests {
                 .take(2)
                 .map(|i| i.path.clone())
                 .collect();
+            app.available = folders::available(std::slice::from_ref(&root));
             app.roots = vec![root];
             app.page = page;
             let mut harness = builder()
@@ -557,6 +718,14 @@ pub mod tests {
                     egui_extras::install_image_loaders(&cc.egui_ctx);
                     app
                 });
+            if name == "list" {
+                let file = out.join("screenshot-state.json");
+                let connect = Box::new(|| Err("No connection".to_owned()));
+                harness.state_mut().sync = Some(crate::sync::Sync::new(file, connect));
+                harness.step();
+                let bars = harness.get_all_by_role(egui::Role::ProgressIndicator);
+                bars.into_iter().nth(1).unwrap().hover();
+            }
             if name == "edit" {
                 // The state file is in a temporary folder, and there is no connection.
                 let file = out.join("screenshot-state.json");

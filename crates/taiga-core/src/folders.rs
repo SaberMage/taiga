@@ -1,6 +1,7 @@
 //! The files in the library folders, and the episodes that the user can play.
 //! Source: upstream `gui/models/library_model.cpp`, `track/scanner.cpp`, and `track/play.cpp`.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,7 +33,7 @@ impl Item {
     }
 
     /// The file that contains the episode of the anime.
-    fn episode(&self, anime_id: i32, number: i32) -> Option<&Item> {
+    pub fn episode(&self, anime_id: i32, number: i32) -> Option<&Item> {
         let mut found = None;
         self.visit(&mut |item| {
             let matches = item.video.as_ref().is_some_and(|video| {
@@ -46,6 +47,25 @@ impl Item {
         });
         found
     }
+}
+
+// [impl->REQ-LIST-PROGRESS-DETAIL]
+/// The numbers of the episodes in the library folders, for each anime.
+pub fn available(roots: &[Item]) -> HashMap<i32, BTreeSet<i32>> {
+    let mut episodes: HashMap<i32, BTreeSet<i32>> = HashMap::new();
+    for root in roots {
+        root.visit(&mut |item| {
+            if let Some(video) = item.video.as_ref().filter(|v| v.anime_id != 0) {
+                // The only episode of a movie usually has no number.
+                let (first, last) = video.episodes.unwrap_or((1, 1));
+                episodes
+                    .entry(video.anime_id)
+                    .or_default()
+                    .extend(first..=last);
+            }
+        });
+    }
+    episodes
 }
 
 // [impl->REQ-VIEW-LIBRARY] [impl->REQ-HAZARD-LIBRARY-READONLY]
@@ -241,6 +261,17 @@ mod tests {
             names(&playable(&data(), &roots)),
             ["Other - 01-02.mkv", "Series - 02.mkv", "Movie.mkv"]
         );
+    }
+
+    // [unit->REQ-LIST-PROGRESS-DETAIL]
+    #[test]
+    fn lists_the_available_episodes_of_each_anime() {
+        let (_dir, root) = library();
+        let episodes = available(&[root]);
+        assert_eq!(episodes[&1], BTreeSet::from([1, 2]));
+        assert_eq!(episodes[&2], BTreeSet::from([1]));
+        assert_eq!(episodes[&3], BTreeSet::from([1, 2]));
+        assert!(!episodes.contains_key(&0));
     }
 
     // [unit->REQ-HAZARD-OPEN-VIDEO-ONLY]

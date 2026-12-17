@@ -219,6 +219,7 @@ fn read_anime(node: Node, service: &str) -> Option<Anime> {
         score: value(node, "score"),
         synopsis: text(node, "synopsis"),
         last_aired_episode: value(node, "last_aired_episode"),
+        next_episode_time: value(node, "next_episode_time"),
     })
 }
 

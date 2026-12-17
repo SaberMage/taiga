@@ -1,6 +1,6 @@
 //! Text for the views. Source: upstream `gui/utils/format.cpp` and the `*_ratings.cpp` files.
 
-use crate::{AiringStatus, AnimeType, FuzzyDate, ListStatus, Rating, Service};
+use crate::{AiringStatus, Anime, AnimeType, FuzzyDate, ListStatus, Rating, Service};
 
 pub fn number(value: i32) -> String {
     if value > 0 {
@@ -117,6 +117,45 @@ pub fn date_range(from: FuzzyDate, to: FuzzyDate) -> String {
     }
 }
 
+// [impl->REQ-AIRING-NEXT]
+/// For example `Episode #5 airing Thursday 17:30`, in the local time. A time in the past is old
+/// data, so it gives `None`. Source: upstream v1 `GetAvailableEpisodesTooltip`.
+pub fn next_episode(anime: &Anime, now: i64) -> Option<String> {
+    next_episode_in(anime, now, &chrono::Local)
+}
+
+fn next_episode_in<Z: chrono::TimeZone>(anime: &Anime, now: i64, zone: &Z) -> Option<String>
+where
+    Z::Offset: std::fmt::Display,
+{
+    let time = anime.next_episode_time;
+    if time <= now {
+        return None;
+    }
+    let time = chrono::DateTime::from_timestamp(time, 0)?.with_timezone(zone);
+    let number = anime.last_aired_episode + 1;
+    Some(format!(
+        "Episode #{number} airing {}",
+        time.format("%A %H:%M")
+    ))
+}
+
+// [impl->REQ-MENU-NYAA]
+/// The search page of nyaa.si for a title, in the category "Anime - English-translated". Source:
+/// upstream v1 `res/menu.xml`.
+pub fn nyaa_url(title: &str) -> String {
+    let query: String = title
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("https://nyaa.si/?f=0&c=1_2&q={query}")
+}
+
 /// The time between two Unix times, for example `3 days ago`.
 pub fn relative_time(time: i64, now: i64) -> String {
     if time == 0 {
@@ -211,6 +250,29 @@ pub fn plain_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [unit->REQ-MENU-NYAA]
+    #[test]
+    fn nyaa_url_encodes_the_title() {
+        assert_eq!(
+            nyaa_url("Spy×Family: Part 2"),
+            "https://nyaa.si/?f=0&c=1_2&q=Spy%C3%97Family%3A%20Part%202"
+        );
+    }
+
+    // [unit->REQ-AIRING-NEXT]
+    #[test]
+    fn next_episode_gives_the_day_and_time() {
+        let anime = Anime {
+            last_aired_episode: 4,
+            next_episode_time: 1_800_000_000, // Friday 2027-01-15 08:00 UTC
+            ..Default::default()
+        };
+        let text = next_episode_in(&anime, 1_799_000_000, &chrono::Utc);
+        assert_eq!(text.as_deref(), Some("Episode #5 airing Friday 08:00"));
+        assert_eq!(next_episode_in(&anime, 1_800_000_001, &chrono::Utc), None);
+        assert_eq!(next_episode(&Anime::default(), 0), None);
+    }
 
     #[test]
     fn formats_agree_with_upstream() {

@@ -3,6 +3,7 @@
 //! `gui/models/anime_list_proxy_model.cpp`.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +56,8 @@ fn estimate_last_aired(anime: &Anime, today: FuzzyDate) -> i32 {
     }
 }
 
-fn last_episode(anime: &Anime, entry: &ListEntry, today: FuzzyDate) -> i32 {
+/// The number of the last aired episode, or an estimate.
+pub fn last_episode(anime: &Anime, entry: &ListEntry, today: FuzzyDate) -> i32 {
     if airing_status(anime, today) == AiringStatus::Finished {
         return anime.episode_count;
     }
@@ -78,6 +80,87 @@ pub fn progress_ratio(anime: &Anime, entry: &ListEntry, today: FuzzyDate) -> f32
     } else {
         (0.8 * watched as f32 / last as f32).min(0.8)
     }
+}
+
+// [impl->REQ-LIST-PROGRESS-DETAIL]
+/// The part of the bar for the aired episodes. Source: upstream v1 `GetProgressRatios`.
+pub fn aired_ratio(anime: &Anime, entry: &ListEntry, today: FuzzyDate) -> f32 {
+    let last = last_episode(anime, entry, today);
+    match estimate_episode_count(anime, last) {
+        _ if last <= 0 => 0.0,
+        0 if last > entry.watched_episodes => 0.85,
+        0 => 0.8,
+        total => (last as f32 / total as f32).min(1.0),
+    }
+}
+
+// [impl->REQ-LIST-PROGRESS-DETAIL]
+/// The parts of the bar, from 0 to 1, for the episodes in the library folders. Source: upstream v1
+/// `DrawProgressBar`. Without an episode count, the episodes use 80% of the bar.
+pub fn available_spans(
+    anime: &Anime,
+    entry: &ListEntry,
+    available: &BTreeSet<i32>,
+    today: FuzzyDate,
+) -> Vec<(f32, f32)> {
+    let last = last_episode(anime, entry, today);
+    let total = estimate_episode_count(anime, last);
+    let count = total.max(last);
+    if count <= 0 {
+        return vec![];
+    }
+    let bar = if total > 0 { 1.0 } else { 0.8 };
+    let width = bar / count as f32;
+    available
+        .range(1..=count)
+        .map(|i| (width * (i - 1) as f32, (width * *i as f32).min(bar)))
+        .collect()
+}
+
+// [impl->REQ-LIST-PROGRESS-DETAIL]
+/// The tooltip of the progress bar: the missing episodes, and the aired episodes. Source: upstream
+/// v1 `GetAvailableEpisodesTooltip`. `next` is the text of the next episode, if it is known.
+pub fn availability(
+    anime: &Anime,
+    entry: &ListEntry,
+    available: &BTreeSet<i32>,
+    today: FuzzyDate,
+    next: Option<String>,
+) -> String {
+    let aired = last_episode(anime, entry, today);
+    let count = aired.max(available.last().copied().unwrap_or(0));
+    let missing: Vec<i32> = (1..=count).filter(|i| !available.contains(i)).collect();
+    let mut lines = vec![];
+    if missing.len() == count as usize && count > 0 {
+        lines.push("All episodes are missing".to_owned());
+    } else if count > 0 && missing.is_empty() {
+        lines.push("All episodes are in library folders".to_owned());
+    } else if !missing.is_empty() {
+        // 1, 3, 4, 5 becomes "#1, #3-5".
+        let mut ranges: Vec<(i32, i32)> = vec![];
+        for i in missing {
+            match ranges.last_mut() {
+                Some(range) if range.1 == i - 1 => range.1 = i,
+                _ => ranges.push((i, i)),
+            }
+        }
+        let ranges: Vec<String> = ranges
+            .iter()
+            .map(|(a, b)| match a == b {
+                true => format!("#{a}"),
+                false => format!("#{a}-{b}"),
+            })
+            .collect();
+        lines.push(format!("Missing: {}", ranges.join(", ")));
+    }
+    if airing_status(anime, today) != AiringStatus::Finished {
+        if let Some(next) = next {
+            lines.push(next);
+        } else if aired > entry.watched_episodes {
+            lines.push(format!("Aired: #{aired} (estimated)"));
+        }
+    }
+    lines.join("\n")
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -288,6 +371,56 @@ mod tests {
             };
             assert_eq!(progress_ratio(&anime, &entry, TODAY), ratio);
         }
+    }
+
+    // [unit->REQ-LIST-PROGRESS-DETAIL]
+    #[test]
+    fn progress_details_agree_with_upstream_v1() {
+        let anime = |episode_count, last_aired_episode| Anime {
+            episode_count,
+            last_aired_episode,
+            status: AiringStatus::Airing,
+            ..Default::default()
+        };
+        let entry = |watched_episodes| ListEntry {
+            watched_episodes,
+            ..Default::default()
+        };
+        assert_eq!(aired_ratio(&anime(12, 6), &entry(3), TODAY), 0.5);
+        assert_eq!(aired_ratio(&anime(0, 60), &entry(3), TODAY), 0.85);
+        assert_eq!(aired_ratio(&anime(0, 60), &entry(60), TODAY), 0.8);
+        assert_eq!(aired_ratio(&anime(12, 0), &entry(0), TODAY), 0.0);
+
+        let files = BTreeSet::from([1, 2, 4, 20]);
+        let spans = available_spans(&anime(4, 4), &entry(0), &files, TODAY);
+        assert_eq!(spans, [(0.0, 0.25), (0.25, 0.5), (0.75, 1.0)]);
+        let spans = available_spans(&anime(0, 60), &entry(0), &BTreeSet::from([60]), TODAY);
+        assert_eq!(spans.len(), 1);
+        assert!((spans[0].1 - 0.8).abs() < 1e-6);
+
+        let text = |a: &Anime, watched, files: &[i32], next: Option<&str>| {
+            let files = files.iter().copied().collect();
+            availability(a, &entry(watched), &files, TODAY, next.map(str::to_owned))
+        };
+        let next = Some("Episode #7 airing Monday 01:00");
+        assert_eq!(
+            text(&anime(12, 6), 2, &[1, 3, 4, 5], next),
+            "Missing: #2, #6\nEpisode #7 airing Monday 01:00"
+        );
+        assert_eq!(
+            text(&anime(12, 6), 2, &[], None),
+            "All episodes are missing\nAired: #6 (estimated)"
+        );
+        assert_eq!(
+            text(&anime(12, 2), 2, &[1, 2], None),
+            "All episodes are in library folders"
+        );
+        let mut finished = anime(2, 0);
+        finished.status = AiringStatus::Finished;
+        assert_eq!(
+            text(&finished, 0, &[1, 2], next),
+            "All episodes are in library folders"
+        );
     }
 
     // [unit->REQ-LIST-PROGRESS]
