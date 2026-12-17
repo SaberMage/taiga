@@ -2,6 +2,7 @@
 
 mod app;
 mod dialogs;
+mod launch;
 mod now_playing;
 mod search;
 mod sync;
@@ -85,7 +86,7 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
-            let open = move |path: &std::path::Path| open_on_monitor(path, &ctx);
+            let open = move |path: &std::path::Path| launch::open_on_monitor(path, &ctx);
             let mut app = App::new(data, Box::new(open));
             match app.data.service {
                 Service::AniList => {
@@ -116,72 +117,8 @@ fn main() -> eframe::Result {
     )
 }
 
-/// The center of the window in physical pixels of the desktop, or `None` when the window is
-/// minimized or has no position.
-fn window_center(ctx: &egui::Context) -> Option<(i32, i32)> {
-    let (rect, minimized) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().minimized));
-    if minimized == Some(true) {
-        return None;
-    }
-    let center = rect?.center() * ctx.pixels_per_point();
-    Some((center.x.round() as i32, center.y.round() as i32))
-}
-
-/// Opens the file in its default application, on the monitor of the window.
-// [impl->REQ-PLAY-MONITOR]
-#[cfg(windows)]
-fn open_on_monitor(path: &std::path::Path, ctx: &egui::Context) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
-    use windows_sys::Win32::UI::Shell::{SEE_MASK_HMONITOR, SHELLEXECUTEINFOW, ShellExecuteExW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    let Some((x, y)) = window_center(ctx) else {
-        return open::that_detached(path);
-    };
-    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: the structure is plain data, and `file` lives until the call returns.
-    unsafe {
-        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_HMONITOR;
-        info.lpFile = file.as_ptr();
-        info.nShow = SW_SHOWNORMAL;
-        info.Anonymous.hMonitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        match ShellExecuteExW(&mut info) {
-            0 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn open_on_monitor(path: &std::path::Path, _ctx: &egui::Context) -> std::io::Result<()> {
-    open::that_detached(path)
-}
-
 #[cfg(test)]
 mod tests {
-    // [unit->REQ-PLAY-MONITOR]
-    #[test]
-    fn the_window_center_is_in_physical_pixels() {
-        let ctx = egui::Context::default();
-        let mut input = egui::RawInput::default();
-        let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
-        viewport.native_pixels_per_point = Some(1.5);
-        viewport.outer_rect = Some(egui::Rect::from_min_size(
-            egui::pos2(2000.0, 100.0),
-            egui::vec2(800.0, 600.0),
-        ));
-        ctx.run_ui(input.clone(), |_| {}).textures_delta.clear();
-        assert_eq!(super::window_center(&ctx), Some((3600, 600)));
-        let viewport = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
-        viewport.minimized = Some(true);
-        ctx.run_ui(input, |_| {}).textures_delta.clear();
-        assert_eq!(super::window_center(&ctx), None);
-    }
-
     // [unit->REQ-HAZARD-STATE-DIR]
     #[test]
     fn the_state_folder_is_not_the_taiga_folder() {

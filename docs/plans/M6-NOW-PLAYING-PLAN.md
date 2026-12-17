@@ -90,8 +90,12 @@ Anisthesia (`data/players.anisthesia`).
 ### The monitor of the player
 
 - On Windows, the application opens a file on the monitor that has the center of its window. Thus
-  the player appears on the same monitor as the application. A player that keeps its own window
-  position can ignore this. When the window is minimized, Windows selects the monitor.
+  the player appears on the same monitor as the application. When the window is minimized, Windows
+  selects the monitor.
+- Some players ignore the monitor that Windows gives. mpv is one of them. Thus, for 15 seconds
+  after it opens a file, the application looks for a new window of a known player. It moves that
+  window to the monitor of the application. The window keeps its position relative to the monitor.
+  A full-screen window fills the monitor. A player that uses its open window again does not move.
 
 ## Not in scope
 

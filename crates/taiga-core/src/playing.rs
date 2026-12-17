@@ -24,6 +24,8 @@ pub struct Window {
     /// The file name of the program, without the extension.
     pub executable: String,
     pub title: String,
+    /// The window handle of the system.
+    pub handle: usize,
 }
 
 /// The media in one player.
@@ -106,16 +108,20 @@ fn whole(expression: &str, ignore_case: bool) -> Option<Regex> {
 }
 
 impl Player {
+    /// True when the window class and the program are those of this player.
+    pub fn owns(&self, window: &Window) -> bool {
+        self.windows.iter().any(|r| r.is_match(&window.class))
+            && self
+                .executables
+                .iter()
+                .any(|r| r.is_match(&window.executable))
+    }
+
     // [impl->REQ-PLAYER-DATA]
     /// The media title in a window of this player. The first group that is not empty is the title.
     /// A match without such a group is a window of the player without media.
     pub fn media_title(&self, window: &Window) -> Option<String> {
-        if !self.windows.iter().any(|r| r.is_match(&window.class))
-            || !self
-                .executables
-                .iter()
-                .any(|r| r.is_match(&window.executable))
-        {
+        if !self.owns(window) {
             return None;
         }
         let groups = self.title_format.captures(&window.title)?;
@@ -204,6 +210,7 @@ pub fn windows() -> Vec<Window> {
             class: text(&buffer, length.max(0) as usize),
             executable: unsafe { executable(window) },
             title,
+            handle: window as usize,
         });
         1
     }
@@ -303,6 +310,7 @@ mod tests {
             class: class.into(),
             executable: executable.into(),
             title: title.into(),
+            handle: 0,
         }
     }
 
