@@ -77,7 +77,7 @@ The rules use the episode that played, and the time from the start of the media 
   unit tests.
 - [x] T3 The player window: `Media` carries the window handle. Full-screen check. A fast check of
   the window while the splash is armed.
-- [ ] T4 The splash UI: the modes, the icons, keyboard and mouse input, the cascade, the
+- [x] T4 The splash UI: the modes, the icons, keyboard and mouse input, the cascade, the
   reflection, and "Reduce motion".
 - [ ] T5 "Finished": score, notes, and the 5-second confirmation.
 - [ ] T6 Requirements, documentation, ADR 0007, and a visual check with kittest.

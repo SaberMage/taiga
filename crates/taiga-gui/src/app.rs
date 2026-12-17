@@ -43,6 +43,8 @@ pub struct Prefs {
     /// The list or the cards of each view.
     pages: HashMap<View, Page>,
     sorts: HashMap<(View, Page), Sort>,
+    /// The splash shows its parts without the motion.
+    reduce_motion: bool,
 }
 
 type Open = Box<dyn Fn(&Path) -> std::io::Result<()>>;
@@ -83,6 +85,7 @@ pub struct App {
     pub media: Option<Receiver<Vec<Media>>>,
     pub recognizer: Option<Recognizer>,
     pub splash: crate::splash::Splash,
+    pub reduce_motion: bool,
     pub tray: Option<Tray>,
     /// The user selected "Exit". The close button then does not hide the window.
     pub quitting: bool,
@@ -139,6 +142,7 @@ impl App {
             media: None,
             recognizer: None,
             splash: Default::default(),
+            reduce_motion: false,
             tray: None,
             quitting: false,
         }
@@ -149,6 +153,7 @@ impl App {
         self.list_page = prefs.list_page;
         self.pages = prefs.pages;
         self.sorts = prefs.sorts;
+        self.reduce_motion = prefs.reduce_motion;
         if let Some(sync) = &mut self.sync {
             sync.set_automatic(prefs.automatic_sync);
         }
@@ -163,6 +168,7 @@ impl App {
             automatic_sync: self.sync.as_ref().is_some_and(Sync::automatic),
             pages: self.pages.clone(),
             sorts: self.sorts.clone(),
+            reduce_motion: self.reduce_motion,
         };
         if matches!(self.page, Page::List | Page::Cards) {
             let view = self.filter.status;
@@ -465,6 +471,7 @@ impl eframe::App for App {
             }
         });
         self.show_dialog(ui.ctx());
+        crate::splash::declare(ui.ctx(), &self.splash.view);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

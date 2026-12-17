@@ -375,27 +375,48 @@ fn file_uri(path: &std::path::Path) -> String {
 // Add a disk cache and `forget_image` when the memory for a large list is a problem.
 pub fn paint_poster(app: &App, ui: &Ui, anime: &Anime, rect: Rect) {
     ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
-    let uri = if app.posters.contains(&anime.id) {
-        let path = app.data.poster_dir.join(format!("{}.jpg", anime.id));
-        file_uri(&path)
-    } else if anime.image_url.starts_with("https://") {
-        anime.image_url.clone()
-    } else {
+    let Some(uri) = poster_uri(app, anime) else {
         return;
     };
-    match egui::Image::from_uri(uri).load_for_size(ui.ctx(), rect.size()) {
-        Ok(TexturePoll::Ready { texture }) => {
-            // Fills the rectangle, and cuts the two sides that are too long.
-            let scale = (rect.width() / texture.size.x).max(rect.height() / texture.size.y);
-            let shown = rect.size() / (texture.size * scale);
-            let uv = Rect::from_center_size(pos2(0.5, 0.5), shown);
-            ui.painter().image(texture.id, rect, uv, Color32::WHITE);
+    match cover(ui, uri, rect.size()) {
+        Some(Ok((texture, uv))) => {
+            ui.painter().image(texture, rect, uv, Color32::WHITE);
         }
-        Ok(TexturePoll::Pending { .. }) => {
+        Some(Err(())) => {
             egui::Spinner::new()
                 .paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(24.0)));
         }
-        Err(_) => {} // the gray rectangle stays
+        None => {} // the gray rectangle stays
+    }
+}
+
+/// The poster file, else the poster address, of the anime.
+pub fn poster_uri(app: &App, anime: &Anime) -> Option<String> {
+    if app.posters.contains(&anime.id) {
+        let path = app.data.poster_dir.join(format!("{}.jpg", anime.id));
+        Some(file_uri(&path))
+    } else {
+        anime
+            .image_url
+            .starts_with("https://")
+            .then(|| anime.image_url.clone())
+    }
+}
+
+/// The texture of an image, and the part of it that fills `size`: the two sides that are too
+/// long are cut. `Some(Err(()))` while the image loads; `None` if it cannot load.
+pub fn cover(ui: &Ui, uri: String, size: Vec2) -> Option<Result<(egui::TextureId, Rect), ()>> {
+    match egui::Image::from_uri(uri).load_for_size(ui.ctx(), size) {
+        Ok(TexturePoll::Ready { texture }) => {
+            let scale = (size.x / texture.size.x).max(size.y / texture.size.y);
+            let shown = size / (texture.size * scale);
+            Some(Ok((
+                texture.id,
+                Rect::from_center_size(pos2(0.5, 0.5), shown),
+            )))
+        }
+        Ok(TexturePoll::Pending { .. }) => Some(Err(())),
+        Err(_) => None,
     }
 }
 

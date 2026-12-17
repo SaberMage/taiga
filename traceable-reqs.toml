@@ -269,6 +269,11 @@ title = "The follow-up splash shows Up next, Resume, Finished, or Ready to watch
 required_stages = ["impl", "unit"]
 
 [[requirements]]
+id = "REQ-SPLASH-UI"
+title = "The follow-up splash shows its parts in a cascade with reflections, takes keyboard and mouse input, and has a Reduce motion setting"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]

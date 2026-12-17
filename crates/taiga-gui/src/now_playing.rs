@@ -133,6 +133,11 @@ fn episode(playing: &playing::Playing) -> String {
 // [impl->REQ-NOW-PLAYING-VIEW]
 /// The media that plays, or the next episodes to watch.
 pub fn page(app: &mut App, ui: &mut Ui) {
+    // [impl->REQ-SPLASH-UI]
+    ui.checkbox(
+        &mut app.reduce_motion,
+        "Reduce motion in the follow-up splash",
+    );
     let Some(playing) = app.playing.clone() else {
         return continue_watching(app, ui);
     };
