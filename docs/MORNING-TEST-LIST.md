@@ -65,7 +65,8 @@ The History page shows in the sidebar under "Now Playing".
 
 ## M13: List export
 
-1. On the anime list, click "Export" and then "Markdown…". Click "Export" in the dialog. The status
+1. On the anime list, click "Export" and then "Markdown…". Click "Browse…". A folder selection
+   window must open. Select a folder, then click "Export" in the dialog. The status
    bar must show the path of a new file in your folder `Documents`. Open the file. Each status must
    have a section with the titles in alphabetical order.
 2. Do the same with "XML…". Open the file. It must have one `<anime>` element for each anime in

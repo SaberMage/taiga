@@ -10,7 +10,8 @@ needs no decision from Reavo.
 <!-- [doc->REQ-LIST-EXPORT] -->
 
 - The toolbar of the list pages has the menu "Export" with the items "Markdown…" and "XML…".
-- A dialog asks for the folder. The default is the folder `Documents` of the user. The application
+- A dialog asks for the folder. On Windows, the button "Browse…" opens the folder selection
+  window of the system. The default is the folder `Documents` of the user. The application
   writes `animelist_<Unix time>.<md or xml>` in that folder. The status bar shows the path, or the
   error.
 - Markdown: one section `# <status>` for each list status, in the order of the statuses. Each line
@@ -22,7 +23,8 @@ needs no decision from Reavo.
 
 ## Not in scope
 
-- A folder selection window of the operating system. The user types or pastes the folder.
+- A folder selection window on systems other than Windows. There, the user types or pastes the
+  folder.
 
 ## Tasks
 

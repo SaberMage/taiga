@@ -471,8 +471,18 @@ impl App {
         ));
         ui.add_space(8.0);
         let label = ui.label("Folder").id;
-        let field = TextEdit::singleline(folder).desired_width(f32::INFINITY);
-        ui.add(field).labelled_by(label);
+        ui.horizontal(|ui| {
+            #[cfg(windows)]
+            if ui.button("Browse…").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_directory(folder.trim())
+                    .pick_folder()
+            {
+                *folder = path.display().to_string();
+            }
+            let field = TextEdit::singleline(folder).desired_width(f32::INFINITY);
+            ui.add(field).labelled_by(label);
+        });
         let valid = std::path::Path::new(folder.trim()).is_dir();
         if !valid {
             ui.colored_label(ui.visuals().warn_fg_color, "This folder does not exist.");
