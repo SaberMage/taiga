@@ -5,7 +5,7 @@
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use egui::{Id, RichText, Sense, Ui, ViewportCommand, WidgetInfo, vec2};
+use egui::{Color32, FontId, Rect, Sense, Ui, ViewportCommand, WidgetInfo, pos2, vec2};
 use taiga_core::ListStatus;
 use taiga_core::folders::Item;
 use taiga_core::playing::{self, Media};
@@ -230,7 +230,7 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
     }
     // 50% larger than the poster of a card.
     let size = vec2(views::POSTER_WIDTH, views::CARD_HEIGHT) * 1.5;
-    let mut clicked = None;
+    let (mut clicked, mut action) = (None, None);
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(24.0, 24.0);
@@ -244,25 +244,14 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
                     continue;
                 };
                 let (title, number) = (app.data.title(anime), entry.watched_episodes + 1);
-                let layout = egui::Layout::top_down(egui::Align::Min);
-                let tile = ui.allocate_ui_with_layout(vec2(size.x, size.y + 120.0), layout, |ui| {
-                    ui.set_width(size.x);
-                    ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                    views::paint_poster(app, ui, anime, rect);
-                    ui.horizontal_top(|ui| {
-                        // At least two lines of the title.
-                        ui.label(RichText::new(format!("#{number}")).size(36.0).strong());
-                        ui.add(egui::Label::new(RichText::new(title).strong()).wrap());
-                    });
-                });
-                let tile = ui.interact(
-                    tile.response.rect,
-                    Id::unique(("continue", id)),
-                    Sense::click(),
-                );
+                let (rect, tile) = ui.allocate_exact_size(size, Sense::click());
+                views::paint_poster(app, ui, anime, rect);
+                caption(ui, rect, title, number);
                 let text = format!("{title} #{number}");
                 tile.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &text));
+                if let Some(new) = dialogs::menu(app, &tile, id) {
+                    action = Some((id, new));
+                }
                 let tile = tile.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if tile.on_hover_text(&file.name).clicked() {
                     clicked = Some(file.clone());
@@ -273,6 +262,63 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
     if let Some(file) = clicked {
         app.play(&file);
     }
+    if let Some((id, action)) = action {
+        app.selected_anime = Some(id);
+        app.act(id, action);
+    }
+}
+
+/// The title and the episode number in a row at the bottom of the poster. The row has a black
+/// background that is darker on the right side. The tops of the letters of the title and of the
+/// number are on one line.
+fn caption(ui: &Ui, poster: Rect, title: &str, number: i32) {
+    const PADDING: f32 = 8.0;
+    let painter = ui.painter_at(poster);
+    let number = painter.layout_no_wrap(
+        number.to_string(),
+        FontId::proportional(36.0),
+        Color32::WHITE,
+    );
+    let width = poster.width() - number.size().x - 3.0 * PADDING;
+    let font = FontId::proportional(15.0);
+    let title = painter.layout(title.to_owned(), font, Color32::WHITE, width.max(20.0));
+    // The title moves down by the difference between the tops of the first letters.
+    let title_y = (ink_top(&number) - ink_top(&title)).max(0.0);
+    let height = number.size().y.max(title_y + title.size().y) + 2.0 * PADDING;
+    let row = Rect::from_min_max(pos2(poster.left(), poster.bottom() - height), poster.max);
+
+    let mut background = egui::Mesh::default();
+    let (left, right) = (
+        Color32::from_black_alpha(51),
+        Color32::from_black_alpha(128),
+    );
+    background.colored_vertex(row.left_top(), left);
+    background.colored_vertex(row.right_top(), right);
+    background.colored_vertex(row.right_bottom(), right);
+    background.colored_vertex(row.left_bottom(), left);
+    background.add_triangle(0, 1, 2);
+    background.add_triangle(0, 2, 3);
+    painter.add(background);
+
+    let top = row.top() + PADDING;
+    let number_x = row.right() - PADDING - number.size().x;
+    painter.galley(
+        pos2(row.left() + PADDING, top + title_y),
+        title,
+        Color32::WHITE,
+    );
+    painter.galley(pos2(number_x, top), number, Color32::WHITE);
+}
+
+/// The distance from the top of the text to the top of its first visible letter.
+fn ink_top(galley: &egui::Galley) -> f32 {
+    let Some(row) = galley.rows.first() else {
+        return 0.0;
+    };
+    row.glyphs
+        .iter()
+        .find(|g| g.uv_rect.size.y > 0.0)
+        .map_or(0.0, |g| row.pos.y + g.pos.y + g.uv_rect.offset.y)
 }
 
 #[cfg(test)]
@@ -282,7 +328,7 @@ mod tests {
     use super::*;
     use crate::views::tests::editable;
 
-    // [unit->REQ-NOW-PLAYING-VIEW] [unit->REQ-NOW-PLAYING-TRACK]
+    // [unit->REQ-NOW-PLAYING-VIEW] [unit->REQ-NOW-PLAYING-TRACK] [unit->REQ-MENU-INFO]
     #[test]
     fn shows_the_media_and_updates_the_list() {
         let (dir, opened, mut harness) = editable(Page::List);
@@ -333,6 +379,16 @@ mod tests {
         harness.get_by_label("Beta #1").click();
         harness.run();
         assert_eq!(*opened.borrow(), [dir.path().join("Beta - 01.mkv")]);
+        // The poster has the menu of the anime list.
+        harness.get_by_label("Beta #1").click_secondary();
+        harness.run();
+        harness.get_by_label("Information").click();
+        harness.run();
+        assert!(matches!(
+            harness.state().dialog,
+            Some(crate::dialogs::Dialog::Info(2))
+        ));
+        harness.state_mut().dialog = None;
 
         // Only the anime that the user watches.
         let data = std::sync::Arc::make_mut(&mut harness.state_mut().data);

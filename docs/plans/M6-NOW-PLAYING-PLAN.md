@@ -43,8 +43,10 @@ Anisthesia (`data/players.anisthesia`).
 - The sidebar has the item "Now Playing".
 - Without media, the page shows "Continue watching": the next episodes in the library folders of
   the anime with the status "Watching". Each episode shows as a large poster (50% wider than the
-  poster of a card). Under the poster are the episode number in large text and the title. A click
-  plays the episode.
+  poster of a card). A row at the bottom of the poster shows the title on the left and the episode
+  number in large text on the right. The tops of their letters are on one line. The row has a black
+  background: 20% opacity on the left side and 50% on the right side. A click plays the episode.
+  The poster has the menu of the anime list.
 - With recognized media, the page shows the poster, the title, the episode, the player, and the
   time to the list update. It has the buttons "Cancel update", "Edit" or "Add to list", and
   "Play next episode".
