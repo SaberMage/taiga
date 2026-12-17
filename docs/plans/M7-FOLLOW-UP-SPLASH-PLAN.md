@@ -73,7 +73,7 @@ The rules use the episode that played, and the time from the start of the media 
 
 - [x] T1 Spike: a full-screen splash viewport on a given monitor, behind a given window, without
   the focus. It must work while the main window is hidden in the tray. Check it with Reavo's mpv.
-- [ ] T2 `taiga-core`: the splash state machine and the choice of the mode, as pure functions with
+- [x] T2 `taiga-core`: the splash state machine and the choice of the mode, as pure functions with
   unit tests.
 - [ ] T3 The player window: `Media` carries the window handle. Full-screen check. A fast check of
   the window while the splash is armed.

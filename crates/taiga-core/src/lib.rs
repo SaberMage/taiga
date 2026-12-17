@@ -10,6 +10,7 @@ pub mod list;
 pub mod model;
 pub mod playing;
 pub mod recognition;
+pub mod splash;
 pub mod state;
 pub mod v1;
 

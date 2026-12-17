@@ -259,6 +259,16 @@ title = "The player and the other files that the application opens appear on the
 required_stages = ["doc", "impl", "unit"]
 
 [[requirements]]
+id = "REQ-SPLASH-STAGE"
+title = "The follow-up splash is armed behind a full-screen player, hides when the player leaves full screen, and comes to the front when the player closes"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
+id = "REQ-SPLASH-MODE"
+title = "The follow-up splash shows Up next, Resume, Finished, or Ready to watch from the episode that played and the play time"
+required_stages = ["impl", "unit"]
+
+[[requirements]]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]
