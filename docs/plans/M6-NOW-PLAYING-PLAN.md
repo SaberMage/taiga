@@ -86,6 +86,13 @@ Anisthesia (`data/players.anisthesia`).
   folder of v1. The token of this application comes first. Without it, the application uses the
   token of v1. See ADR 0006.
 
+<!-- [doc->REQ-PLAY-MONITOR] -->
+### The monitor of the player
+
+- On Windows, the application opens a file on the monitor that has the center of its window. Thus
+  the player appears on the same monitor as the application. A player that keeps its own window
+  position can ignore this. When the window is minimized, Windows selects the monitor.
+
 ## Not in scope
 
 - The players that need the list of open files or UI Automation: web browsers, and players

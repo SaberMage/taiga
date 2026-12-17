@@ -254,6 +254,11 @@ title = "The application has an icon in the system tray, and the close button ca
 required_stages = ["doc", "impl"]
 
 [[requirements]]
+id = "REQ-PLAY-MONITOR"
+title = "The player and the other files that the application opens appear on the monitor of the application window"
+required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
 id = "REQ-ANILIST-LOGIN"
 title = "The user can log in to AniList in the application, and the application keeps the token in its own folder"
 required_stages = ["doc", "impl", "unit"]
