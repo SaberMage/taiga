@@ -41,8 +41,10 @@ Anisthesia (`data/players.anisthesia`).
 ### The "Now Playing" page
 
 - The sidebar has the item "Now Playing".
-- Without media, the page shows "Continue watching": the next episodes in the library folders.
-  A click plays the episode.
+- Without media, the page shows "Continue watching": the next episodes in the library folders of
+  the anime with the status "Watching". Each episode shows as a large poster (50% wider than the
+  poster of a card). Under the poster are the episode number in large text and the title. A click
+  plays the episode.
 - With recognized media, the page shows the poster, the title, the episode, the player, and the
   time to the list update. It has the buttons "Cancel update", "Edit" or "Add to list", and
   "Play next episode".
@@ -59,6 +61,15 @@ Anisthesia (`data/players.anisthesia`).
 - A click on the icon shows the window. The menu of the icon has "Open Taiga" and "Exit".
 - When the v1 setting `program/general/close` is on, the close button of the window hides the
   window. "Exit" stops the application.
+
+<!-- [doc->REQ-MENU-INFO] [doc->REQ-SYNC-FETCH] -->
+### Changes after the review of Reavo
+
+- A click on the poster in the "Information" window opens the page of the anime on the service.
+- The toolbar shows "⚠ Synchronization failed" after a failed synchronization. Its tooltip gives
+  the reason. Other messages can replace the message in the status bar, but not this one.
+- An AniList authorization has an expiry date. When the date is in the past, the application does
+  not connect, and it tells the user to authorize the account again in Taiga v1.
 
 ## Not in scope
 

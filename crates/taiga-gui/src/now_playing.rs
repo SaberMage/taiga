@@ -5,8 +5,9 @@
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use egui::{Ui, ViewportCommand, vec2};
+use egui::{Id, RichText, Sense, Ui, ViewportCommand, WidgetInfo, vec2};
 use taiga_core::ListStatus;
+use taiga_core::folders::Item;
 use taiga_core::playing::{self, Media};
 use taiga_core::recognition::Recognizer;
 
@@ -203,11 +204,20 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     });
 }
 
-/// v1 shows the next episodes of the anime that the user watches, and links to play them.
+/// The next episodes of the anime that the user watches, as large posters. A click plays the
+/// episode. v1 shows the same episodes as a list of links.
 fn continue_watching(app: &mut App, ui: &mut Ui) {
     ui.heading("Continue watching");
-    let files: Vec<_> = taiga_core::folders::playable(&app.data, &app.roots)
+    let watching = |file: &&Item| {
+        let entry = file
+            .video
+            .as_ref()
+            .and_then(|v| app.data.entries.get(&v.anime_id));
+        entry.is_some_and(|e| e.status == ListStatus::Watching)
+    };
+    let files: Vec<Item> = taiga_core::folders::playable(&app.data, &app.roots)
         .into_iter()
+        .filter(watching)
         .take(20)
         .cloned()
         .collect();
@@ -218,24 +228,50 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
         }
         return;
     }
-    for file in files {
-        let Some(video) = &file.video else {
-            continue;
-        };
-        let title = app
-            .data
-            .anime
-            .get(&video.anime_id)
-            .map_or(video.title.as_str(), |a| app.data.title(a));
-        let number = app
-            .data
-            .entries
-            .get(&video.anime_id)
-            .map_or(1, |e| e.watched_episodes + 1);
-        let text = format!("{title} #{number}");
-        if ui.link(text).on_hover_text(&file.name).clicked() {
-            app.play(&file);
-        }
+    // 50% larger than the poster of a card.
+    let size = vec2(views::POSTER_WIDTH, views::CARD_HEIGHT) * 1.5;
+    let mut clicked = None;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(24.0, 24.0);
+            for file in &files {
+                let Some(id) = file.video.as_ref().map(|v| v.anime_id) else {
+                    continue;
+                };
+                let (Some(anime), Some(entry)) =
+                    (app.data.anime.get(&id), app.data.entries.get(&id))
+                else {
+                    continue;
+                };
+                let (title, number) = (app.data.title(anime), entry.watched_episodes + 1);
+                let layout = egui::Layout::top_down(egui::Align::Min);
+                let tile = ui.allocate_ui_with_layout(vec2(size.x, size.y + 120.0), layout, |ui| {
+                    ui.set_width(size.x);
+                    ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                    views::paint_poster(app, ui, anime, rect);
+                    ui.horizontal_top(|ui| {
+                        // At least two lines of the title.
+                        ui.label(RichText::new(format!("#{number}")).size(36.0).strong());
+                        ui.add(egui::Label::new(RichText::new(title).strong()).wrap());
+                    });
+                });
+                let tile = ui.interact(
+                    tile.response.rect,
+                    Id::unique(("continue", id)),
+                    Sense::click(),
+                );
+                let text = format!("{title} #{number}");
+                tile.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &text));
+                let tile = tile.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if tile.on_hover_text(&file.name).clicked() {
+                    clicked = Some(file.clone());
+                }
+            }
+        });
+    });
+    if let Some(file) = clicked {
+        app.play(&file);
     }
 }
 
@@ -297,5 +333,12 @@ mod tests {
         harness.get_by_label("Beta #1").click();
         harness.run();
         assert_eq!(*opened.borrow(), [dir.path().join("Beta - 01.mkv")]);
+
+        // Only the anime that the user watches.
+        let data = std::sync::Arc::make_mut(&mut harness.state_mut().data);
+        data.entries.get_mut(&2).unwrap().status = ListStatus::Planning;
+        harness.run();
+        assert!(harness.query_by_label("Beta #1").is_none());
+        harness.get_by_label("No next episode is in the library folders.");
     }
 }

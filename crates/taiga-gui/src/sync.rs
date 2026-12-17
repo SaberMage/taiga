@@ -41,6 +41,9 @@ pub struct Sync {
     automatic: bool,
     /// The time of the next automatic synchronization.
     due: Option<Instant>,
+    /// The reason of the failure of the last synchronization. Other messages can replace the
+    /// message in the status bar, so the toolbar shows this one.
+    pub failure: Option<String>,
 }
 
 impl Sync {
@@ -53,6 +56,7 @@ impl Sync {
             report: Report::default(),
             automatic: false,
             due: None,
+            failure: None,
         }
     }
 
@@ -224,6 +228,7 @@ impl App {
     fn stop_sync(&mut self, failed: bool) {
         if let Some(sync) = &mut self.sync {
             sync.events = None;
+            sync.failure = failed.then(|| self.message.clone());
             if failed {
                 // This also replaces the time after an edit, so a broken connection stays quiet.
                 sync.due = Some(Instant::now() + AFTER_FAILURE);
@@ -373,6 +378,11 @@ mod tests {
             test.message()
         );
         assert!(test.app.query_by_label("Changes (1)").is_none());
+        assert!(
+            test.app
+                .query_by_label("⚠ Synchronization failed")
+                .is_none()
+        );
         let items = test.fake.items.lock().unwrap();
         let alpha = items.iter().find(|i| i.0.id == 1).unwrap();
         assert_eq!(alpha.1.watched_episodes, 3);
@@ -474,6 +484,10 @@ mod tests {
         test.synchronize();
         assert_eq!(test.message(), "It failed. 0 changes sent.");
         assert_eq!(test.app.state().data.changes.len(), 2);
+        // Another message can replace the status bar, so the toolbar keeps the failure.
+        test.app.state_mut().message = "Watching: Alpha #3".into();
+        test.app.run();
+        test.app.get_by_label("⚠ Synchronization failed");
     }
 
     impl Test {

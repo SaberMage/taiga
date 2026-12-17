@@ -17,8 +17,8 @@ use crate::app::{App, Page};
 use crate::dialogs::{self, Action};
 
 const ROW_HEIGHT: f32 = 24.0;
-const CARD_HEIGHT: f32 = 210.0;
-const POSTER_WIDTH: f32 = 140.0;
+pub const CARD_HEIGHT: f32 = 210.0;
+pub const POSTER_WIDTH: f32 = 140.0;
 const CARD_SPACING: f32 = 16.0;
 
 fn now() -> i64 {
@@ -647,6 +647,10 @@ pub mod tests {
         select(&mut harness, "Information");
         harness.get_by_label("Genre Alpha");
         harness.get_by_label("About Alpha.");
+        harness.get_by_label("Open on AniList").click();
+        harness.run();
+        let url = PathBuf::from("https://anilist.co/anime/1");
+        assert_eq!(opened.borrow().last(), Some(&url));
         harness.get_by_label("Close").click();
         harness.run();
         assert!(harness.state().dialog.is_none());

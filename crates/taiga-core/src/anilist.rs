@@ -121,6 +121,31 @@ fn unreadable() -> Error {
     }
 }
 
+// [impl->REQ-SYNC-FETCH]
+/// The expiry time of an authorization, in Unix seconds. An AniList token is a JSON Web Token.
+pub fn token_expiry(token: &str) -> Option<i64> {
+    let mut bytes = Vec::new();
+    let (mut bits, mut count) = (0u32, 0);
+    for c in token.split('.').nth(1)?.bytes().filter(|&c| c != b'=') {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    serde_json::from_slice::<Value>(&bytes).ok()?["exp"].as_i64()
+}
+
 impl AniList {
     pub fn new(token: String) -> Self {
         Self::with_url(URL.into(), token)
@@ -427,6 +452,17 @@ mod tests {
     use crate::changes::Change;
 
     const TOKEN: &str = "secret-token";
+
+    // [unit->REQ-SYNC-FETCH]
+    #[test]
+    fn reads_the_expiry_of_a_token() {
+        assert_eq!(
+            token_expiry("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiI3IiwiZXhwIjoxNzk3NDExMjY1fQ.sig"),
+            Some(1_797_411_265)
+        );
+        assert_eq!(token_expiry(TOKEN), None);
+        assert_eq!(token_expiry("a.%%%.c"), None);
+    }
 
     fn server(answers: Vec<(u16, Value)>) -> (AniList, JoinHandle<Vec<Value>>) {
         server_for(TOKEN, answers)

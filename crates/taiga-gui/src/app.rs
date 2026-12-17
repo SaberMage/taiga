@@ -400,6 +400,10 @@ impl App {
         }
         if running {
             ui.spinner();
+        } else if let Some(failure) = self.sync.as_ref().and_then(|s| s.failure.clone()) {
+            let text =
+                egui::RichText::new("⚠ Synchronization failed").color(ui.visuals().warn_fg_color);
+            ui.label(text).on_hover_text(failure);
         }
     }
 }

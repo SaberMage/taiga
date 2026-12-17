@@ -341,9 +341,16 @@ impl App {
         ui.set_width(640.0);
         ui.heading(data.title(anime));
         ui.add_space(8.0);
+        let service = format::service(data.service);
+        let mut open_page = false;
         ui.horizontal_top(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 230.0), egui::Sense::hover());
+            let (rect, poster) =
+                ui.allocate_exact_size(egui::vec2(160.0, 230.0), egui::Sense::click());
             crate::views::paint_poster(self, ui, anime, rect);
+            let hint = format!("Open on {service}");
+            poster.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &hint));
+            let poster = poster.on_hover_cursor(egui::CursorIcon::PointingHand);
+            open_page = poster.on_hover_text(&hint).clicked();
             let list = |names: &[String]| names.join(", ");
             let rows = [
                 ("Romaji", anime.romaji.clone()),
@@ -375,6 +382,10 @@ impl App {
                 }
             });
         });
+        if open_page {
+            let url = format::anime_url(data.service, id);
+            self.open_or_explain(std::path::Path::new(&url), "the web browser");
+        }
         ui.add_space(8.0);
         egui::ScrollArea::vertical()
             .max_height(220.0)

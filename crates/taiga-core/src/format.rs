@@ -140,6 +140,16 @@ where
     ))
 }
 
+// [impl->REQ-MENU-INFO]
+/// The page of an anime on the website of the service.
+pub fn anime_url(service: Service, id: i32) -> String {
+    match service {
+        Service::AniList => format!("https://anilist.co/anime/{id}"),
+        Service::Kitsu => format!("https://kitsu.app/anime/{id}"),
+        Service::MyAnimeList => format!("https://myanimelist.net/anime/{id}"),
+    }
+}
+
 // [impl->REQ-MENU-NYAA]
 /// The search page of nyaa.si for a title, in the category "Anime - English-translated". Source:
 /// upstream v1 `res/menu.xml`.
@@ -250,6 +260,15 @@ pub fn plain_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [unit->REQ-MENU-INFO]
+    #[test]
+    fn anime_url_uses_the_service() {
+        assert_eq!(
+            anime_url(Service::AniList, 21),
+            "https://anilist.co/anime/21"
+        );
+    }
 
     // [unit->REQ-MENU-NYAA]
     #[test]

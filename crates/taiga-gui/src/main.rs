@@ -32,6 +32,20 @@ fn load() -> Result<(Data, Option<(Sync, std::fs::File)>), String> {
     state::load(&file, &mut data)?;
     let connect = move || {
         let token = v1::anilist_token(&dir)?;
+        if let Some(expiry) = taiga_core::anilist::token_expiry(&token)
+            && expiry <= chrono::Utc::now().timestamp()
+        {
+            let date = chrono::DateTime::from_timestamp(expiry, 0)
+                .map(|d| {
+                    d.with_timezone(&chrono::Local)
+                        .format("%Y-%m-%d")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            return Err(format!(
+                "The AniList authorization expired on {date}. Authorize the account again in Taiga v1."
+            ));
+        }
         Ok(Box::new(AniList::new(token)) as Box<dyn Remote>)
     };
     Ok((data, Some((Sync::new(file, Box::new(connect)), lock))))
