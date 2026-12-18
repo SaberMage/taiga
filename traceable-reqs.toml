@@ -347,3 +347,8 @@ required_stages = ["doc", "impl", "unit"]
 id = "REQ-LIST-EXPORT"
 title = "The list exports as Markdown or as MyAnimeList XML to a file in a folder that the user selects"
 required_stages = ["doc", "impl", "unit"]
+
+[[requirements]]
+id = "REQ-SPLASH-NOW-PLAYING"
+title = "While the media plays, the splash behind the player shows \"Now playing\" and the title with the episode number, and this text fades out before the cascade"
+required_stages = ["doc", "impl", "unit"]

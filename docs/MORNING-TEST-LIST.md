@@ -71,3 +71,13 @@ The History page shows in the sidebar under "Now Playing".
    have a section with the titles in alphabetical order.
 2. Do the same with "XML…". Open the file. It must have one `<anime>` element for each anime in
    the list.
+
+## M14: Splash changes
+
+1. Play an episode in full screen for more than 3 minutes, then close the player. Before the
+   player closes, "Now playing" and the title with the episode number can show for a short time.
+   After the player closes, this text must fade out before the posters come in, more slowly than
+   before.
+2. The posters must have the same caption as on the Now Playing page. The time must be in the top
+   right corner. "Return to desktop" must be a gray icon with text in the top left corner.
+3. Look at the edges of the screen. The desktop must not show at any edge or corner.

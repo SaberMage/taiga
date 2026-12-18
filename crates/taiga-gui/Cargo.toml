@@ -14,7 +14,7 @@ path = "src/main.rs"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 eframe = { version = "0.38.1", features = ["persistence"] }
 egui = "0.38.1"
-egui_extras = { version = "0.38.1", features = ["image", "file", "http"] }
+egui_extras = { version = "0.38.1", features = ["image", "file", "http", "svg"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }
 open = { version = "5.4.5", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -24,7 +24,7 @@ tray-icon = "0.28.0"
 [target.'cfg(windows)'.dependencies]
 # The folder selection window. On other systems, it needs GTK or the XDG portal.
 rfd = { version = "0.18.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }

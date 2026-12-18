@@ -4,7 +4,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use taiga_core::feed;
 use taiga_core::folders::{self, Item};
@@ -24,6 +23,10 @@ const MOTION: f32 = 0.6;
 const STAGGER: f32 = 0.08;
 /// The parts move up this distance.
 const RISE: f32 = 40.0;
+/// The speed of the cascade. Reavo asked for half the speed of M7.
+const SPEED: f32 = 0.5;
+/// "Now playing" fades out in this time. Then the cascade starts.
+const FADE_OUT: f32 = 0.6;
 /// The "Ready to watch" mode shows this number of posters, at most.
 const READY_COUNT: usize = 5;
 /// "Finished" saves the score and the notes after this time. Until then, "Undo" stops it.
@@ -96,6 +99,8 @@ pub struct Tile {
     pub label: String,
     /// The poster. A part without a poster shows its label large.
     pub poster: Option<String>,
+    /// The title and the episode number on the poster, as on the Now Playing page.
+    pub caption: (String, Option<i32>),
     pub choice: Choice,
 }
 
@@ -113,6 +118,9 @@ pub struct View {
     pub finished: Option<Finished>,
     /// The choice of the user. `App::logic` takes it.
     pub choice: Option<Choice>,
+    /// "<title> #<episode>" of the media that plays. The splash shows it behind the player, and
+    /// it fades out before the cascade.
+    pub now_playing: Option<String>,
 }
 
 /// The position of a part in its motion: the rise still to go, and the opacity. The motion is
@@ -128,14 +136,27 @@ fn motion(t: f32) -> (f32, f32) {
 /// Paints the splash and takes the input. Without `shown`, the splash is black.
 pub fn show(ui: &mut Ui, view: &mut View) {
     let screen = ui.max_rect();
-    ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
+    // The whole window is black, also outside the area of `ui`. Else its edges show light.
+    let window = ui.ctx().content_rect();
+    let painter = ui.painter().clone().with_clip_rect(window);
+    painter.rect_filled(window, 0.0, Color32::BLACK);
     let Some(shown) = view.shown else {
+        if let Some(text) = &view.now_playing {
+            paint_now_playing(ui, screen, text, 1.0);
+        }
         return;
     };
-    let t = shown.elapsed().as_secs_f32() - BLACK;
+    let mut t = shown.elapsed().as_secs_f32();
+    if let Some(text) = view.now_playing.as_ref().filter(|_| !view.reduce_motion) {
+        paint_now_playing(ui, screen, text, 1.0 - t / FADE_OUT);
+        t -= FADE_OUT;
+    }
+    let t = (t - BLACK) * SPEED;
     if !view.reduce_motion && t < 2.0 * MOTION {
         ui.ctx().request_repaint();
     }
+    // The clock.
+    ui.ctx().request_repaint_after(Duration::from_secs(1));
     let count = view.tiles.len();
     let input = |key| ui.input(|i| i.key_pressed(key));
     // The form of "Finished" uses the arrow keys and Enter for its own inputs.
@@ -146,11 +167,12 @@ pub fn show(ui: &mut Ui, view: &mut View) {
     if !form && input(Key::ArrowLeft) {
         view.focus = view.focus.saturating_sub(1);
     }
-    if !form && input(Key::ArrowDown) {
+    // "Return to desktop" is above the parts.
+    if !form && input(Key::ArrowUp) {
         view.focus = count;
     }
-    if !form && input(Key::ArrowUp) && view.focus == count {
-        view.focus = count.saturating_sub(1);
+    if !form && input(Key::ArrowDown) && view.focus == count {
+        view.focus = 0;
     }
     let mut chosen = None;
     if input(Key::Escape) {
@@ -190,13 +212,21 @@ pub fn show(ui: &mut Ui, view: &mut View) {
     };
 
     let (rise, opacity, _) = state(0);
-    let heading_pos = pos2(screen.center().x, top - 48.0 + rise);
+    let heading_pos = pos2(screen.center().x, top - 40.0 + rise);
     ui.painter().text(
         heading_pos,
         Align2::CENTER_BOTTOM,
         &view.heading,
-        FontId::proportional(32.0),
+        FontId::proportional(56.0),
         Color32::WHITE.gamma_multiply(opacity),
+    );
+    // [impl->REQ-SPLASH-UI] The clock.
+    ui.painter().text(
+        screen.right_top() + vec2(-48.0, 40.0),
+        Align2::RIGHT_TOP,
+        chrono::Local::now().format("%-I:%M %p").to_string(),
+        FontId::proportional(32.0),
+        Color32::from_gray(200).gamma_multiply(opacity),
     );
 
     if let Some(finished) = &mut view.finished {
@@ -231,15 +261,18 @@ pub fn show(ui: &mut Ui, view: &mut View) {
         }
     }
 
-    // "Return to desktop" at the bottom right.
+    // "Return to desktop" at the top left: a large gray icon with dimmed text below it.
     let (_, opacity, _) = state(count + 1);
-    let label = "🖥 Return to desktop";
-    let font = FontId::proportional(20.0);
+    let label = "Return to desktop";
+    let focused = view.focus == count;
+    let gray = |value| Color32::from_gray(value).gamma_multiply(opacity);
+    let text_color = gray(if focused { 170 } else { 110 });
     let galley = ui
         .painter()
-        .layout_no_wrap(label.into(), font, Color32::WHITE);
-    let rect = Rect::from_min_size(screen.max - galley.size() - vec2(48.0, 48.0), galley.size())
-        .expand(12.0);
+        .layout_no_wrap(label.into(), FontId::proportional(18.0), text_color);
+    let icon = 72.0;
+    let size = vec2(galley.size().x.max(icon), icon + 8.0 + galley.size().y);
+    let rect = Rect::from_min_size(screen.min + vec2(48.0, 40.0), size).expand(12.0);
     let response = ui.interact(rect, ui.scope_id().with("splash desktop"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label));
     if response.hovered() {
@@ -248,14 +281,21 @@ pub fn show(ui: &mut Ui, view: &mut View) {
     if response.clicked() {
         chosen = Some(Choice::Desktop);
     }
-    let focused = view.focus == count;
-    let fill = Color32::from_gray(if focused { 70 } else { 30 }).gamma_multiply(opacity);
-    ui.painter().rect_filled(rect, 8.0, fill);
-    ui.painter().galley(
-        rect.min + Vec2::splat(12.0),
-        galley,
-        Color32::WHITE.gamma_multiply(opacity),
+    if focused {
+        ui.painter().rect_filled(rect, 8.0, gray(30));
+    }
+    let icon_rect = Rect::from_min_size(
+        pos2(rect.center().x - icon * 0.5, rect.top() + 12.0),
+        Vec2::splat(icon),
     );
+    egui::Image::new(egui::include_image!("../assets/desktop.svg"))
+        .tint(gray(if focused { 200 } else { 140 }))
+        .paint_at(ui, icon_rect);
+    let at = pos2(
+        rect.center().x - galley.size().x * 0.5,
+        icon_rect.bottom() + 8.0,
+    );
+    ui.painter().galley(at, galley, text_color);
 
     if let Some(choice) = chosen {
         view.choice = Some(choice);
@@ -298,6 +338,30 @@ fn finished_form(ui: &mut Ui, form: &mut Finished, rect: Rect, opacity: f32) -> 
     None
 }
 
+// [impl->REQ-SPLASH-NOW-PLAYING]
+/// "Now playing" and the title of the media, large, in dark gray.
+fn paint_now_playing(ui: &Ui, screen: Rect, text: &str, opacity: f32) {
+    if opacity <= 0.0 {
+        return;
+    }
+    ui.ctx().request_repaint();
+    let painter = ui.painter();
+    let color = Color32::from_gray(90).gamma_multiply(opacity.min(1.0));
+    let title = painter.layout(
+        text.to_owned(),
+        FontId::proportional(64.0),
+        color,
+        screen.width() * 0.8,
+    );
+    let heading = painter.layout_no_wrap("Now playing".into(), FontId::proportional(32.0), color);
+    let height = heading.size().y + 16.0 + title.size().y;
+    let top = screen.center().y - height * 0.5;
+    let x = |width: f32| screen.center().x - width * 0.5;
+    let title_top = top + heading.size().y + 16.0;
+    painter.galley(pos2(x(heading.size().x), top), heading, color);
+    painter.galley(pos2(x(title.size().x), title_top), title, color);
+}
+
 /// A poster, or a large label, with its reflection below it.
 fn paint_tile(ui: &Ui, tile: &Tile, rect: Rect, opacity: f32, reflection: f32) {
     let painter = ui.painter();
@@ -317,23 +381,17 @@ fn paint_tile(ui: &Ui, tile: &Tile, rect: Rect, opacity: f32, reflection: f32) {
         painter.galley(rect.center() - galley.size() * 0.5, galley, Color32::WHITE);
         return;
     };
+    painter.rect_filled(rect, 4.0, Color32::from_gray(40).gamma_multiply(opacity));
     painter.image(texture, rect, uv, Color32::WHITE.gamma_multiply(opacity));
-    // A long title ends with "…" at the width of the poster.
-    let color = Color32::WHITE.gamma_multiply(opacity);
-    let mut job = LayoutJob::single_section(
-        tile.label.clone(),
-        TextFormat::simple(FontId::proportional(20.0), color),
-    );
-    job.wrap = TextWrapping::truncate_at_width(rect.width());
-    let galley = painter.layout_job(job);
-    let at = rect.center_bottom() + vec2(-galley.size().x * 0.5, 12.0);
-    painter.galley(at, galley, color);
+    // [impl->REQ-SPLASH-UI]
+    let (title, number) = &tile.caption;
+    crate::now_playing::caption(ui, rect, title, *number, opacity);
     if reflection <= 0.0 {
         return;
     }
-    // The upside-down poster below the label, from 30% opacity at the top to 0 at the bottom.
+    // The upside-down poster below the poster, from 30% opacity at the top to 0 at the bottom.
     let below = Rect::from_min_size(
-        rect.left_bottom() + vec2(0.0, 48.0),
+        rect.left_bottom() + vec2(0.0, 8.0),
         vec2(rect.width(), rect.height() * 0.35),
     );
     let top = Color32::WHITE.gamma_multiply(0.3 * reflection * opacity);
@@ -379,10 +437,12 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
         .anime
         .get(&id)
         .and_then(|anime| views::poster_uri(app, anime));
+    let title = data.anime.get(&id).map_or("", |a| data.title(a)).to_owned();
     let unwatched = Tile {
         label: "➡ All unwatched anime".into(),
         poster: None,
         choice: Choice::Unwatched,
+        caption: Default::default(),
     };
     let mut view = View {
         reduce_motion: app.reduce_motion,
@@ -402,6 +462,7 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     label: format!("⏪ Replay episode {number}"),
                     poster: None,
                     choice: Choice::Play(item),
+                    caption: Default::default(),
                 });
             }
             view.focus = view.tiles.len();
@@ -410,6 +471,7 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     label: format!("Episode {}", number + 1),
                     poster,
                     choice: Choice::Play(item),
+                    caption: (title, Some(number + 1)),
                 });
             } else if let Some(item) = nyaa {
                 // [impl->REQ-SPLASH-NYAA]
@@ -417,6 +479,7 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     label: format!("Episode {} is on Nyaa: Download", number + 1),
                     poster,
                     choice: Choice::Download(Box::new(item)),
+                    caption: (format!("{title}\nOn Nyaa: Download"), Some(number + 1)),
                 });
             }
             view.tiles.push(unwatched);
@@ -428,6 +491,7 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     label: format!("Resume episode {number}"),
                     poster,
                     choice: Choice::Play(item),
+                    caption: (format!("Resume: {title}"), Some(number)),
                 });
             }
             view.tiles.push(unwatched);
@@ -474,10 +538,12 @@ pub fn view(app: &App, mode: Mode, played: Option<&Playing>) -> View {
                     continue;
                 };
                 let number = folders::next_episode(data, anime.id).unwrap_or(1);
+                let title = data.title(anime).to_owned();
                 view.tiles.push(Tile {
-                    label: format!("{} #{number}", data.title(anime)),
+                    label: format!("{title} #{number}"),
                     poster: views::poster_uri(app, anime),
                     choice: Choice::Play(file.clone()),
+                    caption: (title, (anime.episode_count != 1).then_some(number)),
                 });
             }
         }
@@ -514,6 +580,19 @@ fn arm(player: usize) {
         };
         if splash.is_null() {
             return;
+        }
+        // Windows 11 rounds the corners and draws a border of 1 pixel. Through these, the
+        // desktop shows at the edges of the splash.
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        };
+        for (attribute, value) in [
+            (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND as u32),
+            (DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE),
+        ] {
+            let size = std::mem::size_of::<u32>() as u32;
+            DwmSetWindowAttribute(splash, attribute as u32, (&raw const value).cast(), size);
         }
         ShowWindow(splash, SW_SHOWNOACTIVATE);
         SetWindowPos(
@@ -582,6 +661,7 @@ pub fn declare(ctx: &egui::Context, view: &Arc<Mutex<View>>) {
         .with_title(TITLE)
         .with_visible(false)
         .with_decorations(false)
+        .with_resizable(false)
         .with_taskbar(false);
     let view = view.clone();
     ctx.show_viewport_deferred(
@@ -662,6 +742,21 @@ impl App {
         }
         let before = self.splash.stage;
         self.splash.stage = splash::advance(before, player);
+        if before != Stage::Armed && self.splash.stage == Stage::Armed {
+            // [impl->REQ-SPLASH-NOW-PLAYING]
+            let text = self.playing.as_ref().map(|playing| {
+                let id = playing.found.anime_id;
+                let title = match self.data.anime.get(&id) {
+                    Some(anime) => self.data.title(anime).to_owned(),
+                    None => playing.media.title.clone(),
+                };
+                format!("{title}{}", crate::now_playing::episode(playing))
+            });
+            *self.splash.view.lock().unwrap() = View {
+                now_playing: text,
+                ..Default::default()
+            };
+        }
         if before == Stage::Shown || self.splash.stage != Stage::Shown {
             return;
         }
@@ -715,13 +810,16 @@ impl App {
         // The splash is already on the screen: no black time.
         let mut view = self.splash.view.lock().unwrap();
         view.shown = Instant::now().checked_sub(Duration::from_secs_f32(BLACK));
+        view.now_playing = None;
         ctx.request_repaint_of(egui::ViewportId::from_hash_of(TITLE));
     }
 
     fn set_splash_view(&mut self, mode: Mode) {
         let mut view = view(self, mode, self.splash.played.as_ref());
         view.shown = Some(Instant::now());
-        *self.splash.view.lock().unwrap() = view;
+        let mut old = self.splash.view.lock().unwrap();
+        view.now_playing = old.now_playing.take();
+        *old = view;
     }
 
     // [impl->REQ-SPLASH-UI]
@@ -756,6 +854,7 @@ impl App {
                 // The black time is only for the first cascade.
                 let mut view = self.splash.view.lock().unwrap();
                 view.shown = Instant::now().checked_sub(Duration::from_secs_f32(BLACK));
+                view.now_playing = None;
             }
             Choice::Desktop => self.splash.stage = Stage::Idle,
             // [impl->REQ-SPLASH-NYAA]
@@ -801,10 +900,17 @@ mod tests {
         assert_eq!(app.splash.stage, Stage::Playing);
         app.splash_step(Some(true), now);
         assert_eq!(app.splash.stage, Stage::Armed);
+        // [unit->REQ-SPLASH-NOW-PLAYING]
+        let now_playing = app.splash.view.lock().unwrap().now_playing.clone();
+        assert_eq!(now_playing.as_deref(), Some("Alpha #2"));
         // The detection did not yet see that the player closed.
         app.splash_step(None, end);
         assert_eq!(app.splash.stage, Stage::Shown);
         assert_eq!(app.splash.mode, Mode::UpNext(2));
+        // "Now playing" stays, to fade out before the cascade.
+        let view = app.splash.view.lock().unwrap().clone();
+        assert_eq!(view.now_playing.as_deref(), Some("Alpha #2"));
+        assert_eq!(view.tiles[0].caption, ("Alpha".to_owned(), Some(3)));
 
         // Episode 3 is not watched.
         app.splash.stage = Stage::Idle;
@@ -943,6 +1049,7 @@ mod tests {
             label: label.into(),
             poster: None,
             choice,
+            caption: Default::default(),
         }
     }
 
@@ -983,10 +1090,13 @@ mod tests {
             harness.state_mut().choice.take(),
             Some(Choice::Desktop)
         ));
-        // Down goes to "Return to desktop"; Esc is "Return to desktop".
-        harness.key_press(Key::ArrowDown);
+        // Up goes to "Return to desktop", and Down goes back; Esc is "Return to desktop".
+        harness.key_press(Key::ArrowUp);
         harness.run();
         assert_eq!(harness.state().focus, 2);
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        assert_eq!(harness.state().focus, 0);
         harness.key_press(Key::Escape);
         harness.run();
         assert!(matches!(
@@ -1000,7 +1110,7 @@ mod tests {
             harness.state_mut().choice.take(),
             Some(Choice::Unwatched)
         ));
-        harness.get_by_label("🖥 Return to desktop").click();
+        harness.get_by_label("Return to desktop").click();
         harness.run();
         assert!(matches!(
             harness.state_mut().choice.take(),
@@ -1031,8 +1141,19 @@ mod tests {
             },
             tile("➡ All unwatched anime", Choice::Unwatched),
         ];
-        for (name, mut view) in [("splash-ready", ready), ("splash-up-next", up_next)] {
-            view.shown = Instant::now().checked_sub(Duration::from_secs(3));
+        let playing = View {
+            now_playing: Some("Frieren: Beyond Journey's End #12".into()),
+            ..Default::default()
+        };
+        let shots = [
+            ("splash-ready", ready),
+            ("splash-up-next", up_next),
+            ("splash-now-playing", playing),
+        ];
+        for (name, mut view) in shots {
+            if view.now_playing.is_none() {
+                view.shown = Instant::now().checked_sub(Duration::from_secs(5));
+            }
             let mut harness = egui_kittest::Harness::builder()
                 .with_size(vec2(1600.0, 900.0))
                 .wgpu()
@@ -1136,7 +1257,7 @@ mod tests {
             assert!((0.0..=last).contains(&rise));
             last = rise;
         }
-        // The full cascade takes less than about 1 second.
-        const { assert!(BLACK + 0.35 + MOTION < 1.3) };
+        // The full cascade takes less than about 2.5 seconds at half the speed.
+        const { assert!(FADE_OUT + BLACK + (0.35 + MOTION) / SPEED < 2.9) };
     }
 }

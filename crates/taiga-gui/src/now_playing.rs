@@ -122,7 +122,7 @@ impl App {
 }
 
 /// " #n", or nothing for media without an episode number.
-fn episode(playing: &playing::Playing) -> String {
+pub(crate) fn episode(playing: &playing::Playing) -> String {
     match playing.found.episodes {
         Some((first, last)) if first != last => format!(" #{first}-{last}"),
         Some((_, last)) => format!(" #{last}"),
@@ -252,7 +252,7 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
                 let (rect, tile) = ui.allocate_exact_size(size, Sense::click());
                 views::paint_poster(app, ui, anime, rect);
                 let episode = (anime.episode_count != 1).then_some(number);
-                caption(ui, rect, title, episode);
+                caption(ui, rect, title, episode, 1.0);
                 let text = format!("{title} #{number}");
                 tile.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &text));
                 if let Some(new) = dialogs::menu(app, &tile, id) {
@@ -277,27 +277,31 @@ fn continue_watching(app: &mut App, ui: &mut Ui) {
 /// The title and the episode number in a row at the bottom of the poster. The row has a black
 /// background that is darker on the right side, and the text has a soft black shadow. The row is at most 40% of the poster. The tops of
 /// the letters of the title and of the number are on one line when the title is short. The number
-/// is at the bottom of the row. An anime with one episode has no number.
-fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
-    const PADDING: f32 = 8.0;
-    let painter = ui.painter_at(poster);
-    let number = number
-        .map(|n| painter.layout_no_wrap(n.to_string(), FontId::proportional(36.0), Color32::WHITE));
-    let number_width = number.as_ref().map_or(0.0, |n| n.size().x + PADDING);
-    let width = (poster.width() - number_width - 2.0 * PADDING).max(20.0);
-    let font = FontId::proportional(15.0);
+/// is at the bottom of the row. An anime with one episode has no number. On a larger poster, such
+/// as in the splash, all sizes grow with the poster.
+pub(crate) fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>, opacity: f32) {
+    let scale = poster.width() / (views::POSTER_WIDTH * 1.5);
+    let padding = 8.0 * scale;
+    let mut painter = ui.painter_at(poster);
+    painter.multiply_opacity(opacity);
+    let number_font = FontId::proportional(36.0 * scale);
+    let number =
+        number.map(|n| painter.layout_no_wrap(n.to_string(), number_font.clone(), Color32::WHITE));
+    let number_width = number.as_ref().map_or(0.0, |n| n.size().x + padding);
+    let width = (poster.width() - number_width - 2.0 * padding).max(20.0);
+    let font = FontId::proportional(15.0 * scale);
     let line = ui.fonts_mut(|f| f.row_height(&font));
     let probe = painter.layout_no_wrap("A".into(), font.clone(), Color32::WHITE);
     // The title moves down by the difference between the tops of the first letters.
     let title_y = number
         .as_ref()
         .map_or(0.0, |n| (ink_top(n) - ink_top(&probe)).max(0.0));
-    let room = poster.height() * 0.4 - 2.0 * PADDING - title_y;
+    let room = poster.height() * 0.4 - 2.0 * padding - title_y;
     let mut job = egui::text::LayoutJob::simple(title.to_owned(), font, Color32::WHITE, width);
     job.wrap.max_rows = ((room / line).floor() as usize).max(1);
     let title = painter.layout_job(job);
     let number_height = number.as_ref().map_or(0.0, |n| n.size().y);
-    let height = number_height.max(title_y + title.size().y) + 2.0 * PADDING;
+    let height = number_height.max(title_y + title.size().y) + 2.0 * padding;
     let row = Rect::from_min_max(pos2(poster.left(), poster.bottom() - height), poster.max);
 
     let mut background = egui::Mesh::default();
@@ -313,10 +317,10 @@ fn caption(ui: &Ui, poster: Rect, title: &str, number: Option<i32>) {
     background.add_triangle(0, 2, 3);
     painter.add(background);
 
-    let top = row.top() + PADDING;
-    shadowed(&painter, pos2(row.left() + PADDING, top + title_y), title);
+    let top = row.top() + padding;
+    shadowed(&painter, pos2(row.left() + padding, top + title_y), title);
     if let Some(number) = number {
-        let corner = row.right_bottom() - vec2(PADDING, PADDING) - number.size();
+        let corner = row.right_bottom() - vec2(padding, padding) - number.size();
         shadowed(&painter, corner, number);
     }
 }
